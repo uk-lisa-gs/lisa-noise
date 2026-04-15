@@ -9,22 +9,25 @@ class Sampler(object):
         self.log_likelihood = log_likelihood
         self.priors = priors
         self.kwargs = kwargs
+        self._init_params()
         self._init_args()
         self._initialise_sampler()
 
     def _initialise_sampler(self):
         self.sampler = None
 
+    def _init_params(self):
+        self.default_kwargs.update(self.kwargs)
+        for param, val in self.default_kwargs.items():
+             setattr(self, f"_{param}", val)
+
     def _init_args(self):
         for param in self.init_args:
-            fallback = self.default_kwargs.get(param, None)
-            val = self.kwargs.pop(param, fallback)
             if val is None:
                 raise ValueError(
                     f"{param} needed to initialise the sampler and there is "
                     f"no stored default. Please provide a value for {param}"
                 )
-            setattr(self, f"_{param}", val)
 
     @property
     def sampler_init_kwargs(self):
@@ -36,3 +39,6 @@ class Sampler(object):
     @property
     def sampler_init_args(self):
         return self.log_likelihood, self.priors
+
+    def run_sampler(self):
+        pass
