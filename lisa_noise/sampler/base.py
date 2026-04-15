@@ -17,9 +17,9 @@ class Sampler(object):
 
     def _init_args(self):
         for param in self.init_args:
-            try:
-                val = self.kwargs.pop(param, self.default_kwargs[param])
-            except KeyError:
+            fallback = self.default_kwargs.get(param, None)
+            val = self.kwargs.pop(param, fallback)
+            if val is None:
                 raise ValueError(
                     f"{param} needed to initialise the sampler and there is "
                     f"no stored default. Please provide a value for {param}"
