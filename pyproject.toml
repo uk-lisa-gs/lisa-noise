@@ -42,11 +42,16 @@ extras = [
         "bilby",
         "pycbc"
 ]
+jax = [
+        "jax",
+]
 lint = [
 	"ruff",
 ]
 dev = [
 	"pre-commit",
+	"pytest",
+	"ruff",
 ]
 
 [project.scripts]
