@@ -6,7 +6,7 @@ def test_eryn_init():
     log_likelihood = lambda x: 10
     priors = {}
     with pytest.raises(ValueError):
-        sampler = Eryn(test, priors)
+        sampler = Eryn(log_likelihood, priors)
     sampler = Eryn(log_likelihood, priors, ndim=1)
     assert sampler.nwalkers == Eryn.default_kwargs["nwalkers"]
     assert sampler.ndim == 1
