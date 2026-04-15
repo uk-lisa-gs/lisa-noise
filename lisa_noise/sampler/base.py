@@ -23,7 +23,7 @@ class Sampler(object):
 
     def _init_args(self):
         for param in self.init_args:
-            if val is None:
+            if getattr(self, f"_{param}", None) is None:
                 raise ValueError(
                     f"{param} needed to initialise the sampler and there is "
                     f"no stored default. Please provide a value for {param}"
