@@ -17,6 +17,7 @@ class Eryn(Sampler):
             **self.sampler_init_kwargs,
         )
 
+    @property
     def sampler_init_args(self):
         orig = super().sampler_init_args()
         return (self._nwalkers, self._ndim) + orig

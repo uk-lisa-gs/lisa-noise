@@ -26,11 +26,13 @@ class Sampler(object):
                 )
             setattr(self, f"_{param}", val)
 
+    @property
     def sampler_init_kwargs(self):
         return {
             key: value
             for key, value in self.kwargs.items() if key not in self.init_args
         }
 
+    @property
     def sampler_init_args(self):
         return self.log_likelihood, self.priors
