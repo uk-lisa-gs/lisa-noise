@@ -1196,6 +1196,9 @@ jax = [
 lint = [
     { name = "ruff" },
 ]
+modelled = [
+    { name = "segwo" },
+]
 test = [
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1224,6 +1227,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'lint'" },
     { name = "scipy", specifier = ">=1.8.0" },
     { name = "segwo", specifier = ">=1.2.0" },
+    { name = "segwo", marker = "extra == 'modelled'" },
     { name = "sphinx", marker = "extra == 'docs'" },
 ]
 provides-extras = ["modelled", "extras", "jax", "test", "docs", "lint", "dev"]
