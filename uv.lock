@@ -1178,6 +1178,7 @@ dev = [
     { name = "jax" },
     { name = "pre-commit" },
     { name = "pytest" },
+    { name = "ruff" },
 ]
 docs = [
     { name = "furo" },
@@ -1188,6 +1189,9 @@ docs = [
 extras = [
     { name = "bilby" },
     { name = "pycbc" },
+]
+jax = [
+    { name = "jax" },
 ]
 lint = [
     { name = "ruff" },
@@ -1205,6 +1209,7 @@ requires-dist = [
     { name = "genbadge", extras = ["coverage"], marker = "extra == 'docs'" },
     { name = "h5py" },
     { name = "jax", marker = "extra == 'dev'" },
+    { name = "jax", marker = "extra == 'jax'" },
     { name = "matplotlib" },
     { name = "mojito" },
     { name = "mojito-processor", index = "https://test.pypi.org/simple" },
@@ -1215,12 +1220,13 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "pytest", marker = "extra == 'test'" },
     { name = "pytest-cov", marker = "extra == 'test'" },
+    { name = "ruff", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'lint'" },
     { name = "scipy", specifier = ">=1.8.0" },
     { name = "segwo", specifier = ">=1.2.0" },
     { name = "sphinx", marker = "extra == 'docs'" },
 ]
-provides-extras = ["modelled", "extras", "test", "docs", "lint", "dev"]
+provides-extras = ["modelled", "extras", "jax", "test", "docs", "lint", "dev"]
 
 [[package]]
 name = "lisaconstants"

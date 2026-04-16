@@ -5,4 +5,7 @@ Python package to estimate the noise properties of the Laser Interferometer Spac
 ```{toctree}
 :maxdepth: 2
 :caption: Contents
+
+installation
+pipeline
 ```
