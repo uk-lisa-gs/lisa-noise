@@ -1,13 +1,17 @@
 """
 Write LISA noise products to HDF5.
 
-This module provides functions for computing and persisting TDI-2 covariance
-matrices estimated from MCMC posterior samples:
+This module provides functions for computing and persisting the compact
+knot-based noise model representation estimated from MCMC posterior samples:
 
-- `compute_covariance_from_samples`: Rebuilds the noise model for one segment,
-  evaluates it at the posterior-median parameters, and returns the covariance.
-- `write_covariance`: Writes a covariance matrix (and its frequency grid) for
-  one segment into an HDF5 file.
+- `compute_knots_from_samples`: Rebuilds the noise model for one segment,
+  computes the posterior-median knot values, and returns a dict ready to write.
+- `write_knots`: Writes the knot representation for one segment into an HDF5
+  file, including pre-evaluated LTT scalars and segment metadata.
+
+The output is compact (well under 1 KB per segment) and self-contained.
+Downstream users can reconstruct the full TDI-2 covariance matrix using
+`lisa_noise.io.read.build_covariance_from_knots`.
 """
 
 import pathlib
@@ -18,11 +22,11 @@ import numpy as np
 from MojitoProcessor.io.read import load_processed
 
 from lisa_noise.io.read import read_eryn_backend
-from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+from lisa_noise.modelled.compute_covariance import _interpolate_ltts
 from lisa_noise.modelled.knots import build_knots
 
 
-def compute_covariance_from_samples(
+def compute_knots_from_samples(
     backend_path,
     processed_path,
     segment_index,
@@ -30,11 +34,11 @@ def compute_covariance_from_samples(
     n_tail=None,
     burn=0,
 ):
-    """Compute the posterior-median TDI-2 covariance matrix for one segment.
+    """Compute the posterior-median knot representation for one segment.
 
     Reconstructs the noise model from the processed data, draws posterior
-    samples from the eryn backend, and evaluates the model at the
-    parameter-wise median of those samples.
+    samples from the eryn backend, and computes the parameter-wise median.
+    The result is a compact dict suitable for passing to :func:`write_knots`.
 
     Parameters
     ----------
@@ -49,56 +53,95 @@ def compute_covariance_from_samples(
         Default is ``(1e-4, 1e-1)``.
     n_tail : int or None, optional
         If an integer, use only the last ``n_tail`` steps of the cold chain
-        (after burn-in) to compute the median.  If ``None`` (default), all
-        post-burn-in steps are used.
+        to compute the median.  If ``None`` (default), all post-burn-in steps
+        are used.
     burn : int, optional
-        Additional steps to discard from the start of the chain before
-        selecting samples.  Default is 0.
+        Additional steps to discard from the start of the chain.  Default 0.
 
     Returns
     -------
-    freq_sci : ndarray, shape (Nf,)
-        Science-band frequency grid in Hz.
-    covariance : ndarray, shape (Nf, 3, 3), complex
-        Posterior-median TDI-2 XYZ covariance matrix.
+    knot_data : dict
+        Keys:
+
+        - ``"TMA_knots"`` — all TMA knot frequencies (free + ghost), shape (N_tma,)
+        - ``"TMA_log_knot_vals"`` — log10 values: posterior median at free knots,
+          seed value at ghost knots, shape (N_tma,)
+        - ``"TMA_ghost_mask"`` — bool array, True where knot is a ghost, shape (N_tma,)
+        - ``"OMS_knots"``, ``"OMS_log_knot_vals"``, ``"OMS_ghost_mask"`` — same for OMS
+        - ``"ltts"`` — LTT scalars pre-evaluated at ``t0``, shape (6,), link order
+          [12, 23, 31, 13, 32, 21]
+        - ``"t0"`` — TCB epoch (s) at which LTTs were evaluated
+        - ``"t_start"`` — segment start time (s)
+        - ``"t_end"`` — segment end time (s)
     """
     seg_name = f"segment{segment_index}"
 
-    # ── Load processed data and build frequency grid ─────────────────────────
+    # ── Load processed data ──────────────────────────────────────────────────
     segments, raw = load_processed(processed_path)
     noise_data = segments[seg_name]
+
+    if noise_data.t0 is None:
+        raise ValueError(f"Segment '{seg_name}' has no t0 — cannot evaluate LTTs.")
+    t0 = float(noise_data.t0)
+    t_start = t0
+    t_end = t0 + noise_data.N * noise_data.dt
+
     freq, _ = noise_data.fft()
     science_mask = (freq >= science_band[0]) & (freq <= science_band[1])
     freq_sci = freq[science_mask]
 
-    # ── Reconstruct knot structure and noise model ───────────────────────────
+    # ── Build knot structure ─────────────────────────────────────────────────
     knots = build_knots(freq_sci)
-    metadata = raw[seg_name]
-    noise_model = TDI2NoiseModel(freq_sci, metadata, knots, t0=noise_data.t0)
+    tma, oms = knots["tma"], knots["oms"]
+    n_tma = int(np.sum(~tma["ghost_mask"]))
 
-    # ── Load posterior samples and compute median parameters ─────────────────
+    # ── Load posterior samples and compute median ────────────────────────────
     chain, _ = read_eryn_backend(backend_path, burn=burn)
-
     samples = chain[-n_tail:] if n_tail is not None else chain
-    flat_samples = samples.reshape(-1, chain.shape[-1])  # (n_samples, ndim)
+    flat_samples = samples.reshape(-1, chain.shape[-1])
     param_median = np.median(flat_samples, axis=0)
 
-    # ── Evaluate covariance at posterior median ───────────────────────────────
-    covariance = noise_model(freq_sci, param_median)  # (Nf, 3, 3) complex
+    # ── Reconstruct full log10 arrays (free=median, ghost=seed) ─────────────
+    tma_log_vals = tma["log10_value"].copy()
+    tma_log_vals[~tma["ghost_mask"]] = param_median[:n_tma]
 
-    return freq_sci, covariance
+    oms_log_vals = oms["log10_value"].copy()
+    oms_log_vals[~oms["ghost_mask"]] = param_median[n_tma:]
+
+    # ── Pre-evaluate LTTs at t0 ──────────────────────────────────────────────
+    ltts = _interpolate_ltts(raw[seg_name], t0).squeeze()  # (6,)
+
+    return {
+        "TMA_knots": tma["freq"],
+        "TMA_log_knot_vals": tma_log_vals,
+        "TMA_ghost_mask": tma["ghost_mask"],
+        "OMS_knots": oms["freq"],
+        "OMS_log_knot_vals": oms_log_vals,
+        "OMS_ghost_mask": oms["ghost_mask"],
+        "ltts": ltts,
+        "t0": t0,
+        "t_start": t_start,
+        "t_end": t_end,
+    }
 
 
-def write_covariance(output_path, segment_name, freq, covariance, overwrite=False):
-    """Write a covariance matrix for one segment to an HDF5 file.
+def write_knots(output_path, segment_name, knot_data, overwrite=False):
+    """Write the knot representation for one segment to an HDF5 file.
 
-    The file is opened in append mode, so multiple calls with different
-    ``segment_name`` values accumulate segments in a single file.
+    The file is opened in append mode so multiple segments can be written
+    one at a time to the same output file.
 
     HDF5 layout::
 
-        /<segment_name>/freq        float64  (Nf,)
-        /<segment_name>/covariance  complex128  (Nf, 3, 3)
+        /<segment_name>/TMA_knots          float64  (N_tma,)
+        /<segment_name>/TMA_log_knot_vals  float64  (N_tma,)
+        /<segment_name>/TMA_ghost_mask     bool     (N_tma,)
+        /<segment_name>/OMS_knots          float64  (N_oms,)
+        /<segment_name>/OMS_log_knot_vals  float64  (N_oms,)
+        /<segment_name>/OMS_ghost_mask     bool     (N_oms,)
+        /<segment_name>/ltts               float64  (6,)
+
+        Group attributes: t0, t_start, t_end  (scalar floats)
 
     Parameters
     ----------
@@ -106,13 +149,10 @@ def write_covariance(output_path, segment_name, freq, covariance, overwrite=Fals
         Path to the output HDF5 file.  Created if it does not exist.
     segment_name : str
         Group name for this segment (e.g. ``"segment1"``).
-    freq : ndarray, shape (Nf,)
-        Frequency grid in Hz.
-    covariance : ndarray, shape (Nf, 3, 3), complex
-        TDI-2 XYZ covariance matrix.
+    knot_data : dict
+        Output of :func:`compute_knots_from_samples`.
     overwrite : bool, optional
-        If ``True``, replace an existing ``segment_name`` group.
-        If ``False`` (default), raise ``ValueError`` when the group exists.
+        If ``True``, replace an existing group.  Default ``False``.
 
     Raises
     ------
@@ -120,6 +160,7 @@ def write_covariance(output_path, segment_name, freq, covariance, overwrite=Fals
         If ``segment_name`` already exists in the file and ``overwrite=False``.
     """
     output_path = pathlib.Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with h5py.File(output_path, "a") as f:
         if segment_name in f:
@@ -131,7 +172,31 @@ def write_covariance(output_path, segment_name, freq, covariance, overwrite=Fals
                     "Pass overwrite=True to replace it."
                 )
         grp = f.create_group(segment_name)
-        grp.create_dataset("freq", data=np.asarray(freq, dtype=np.float64))
+
+        # Arrays
         grp.create_dataset(
-            "covariance", data=np.asarray(covariance, dtype=np.complex128)
+            "TMA_knots", data=np.asarray(knot_data["TMA_knots"], dtype=np.float64)
         )
+        grp.create_dataset(
+            "TMA_log_knot_vals",
+            data=np.asarray(knot_data["TMA_log_knot_vals"], dtype=np.float64),
+        )
+        grp.create_dataset(
+            "TMA_ghost_mask", data=np.asarray(knot_data["TMA_ghost_mask"], dtype=bool)
+        )
+        grp.create_dataset(
+            "OMS_knots", data=np.asarray(knot_data["OMS_knots"], dtype=np.float64)
+        )
+        grp.create_dataset(
+            "OMS_log_knot_vals",
+            data=np.asarray(knot_data["OMS_log_knot_vals"], dtype=np.float64),
+        )
+        grp.create_dataset(
+            "OMS_ghost_mask", data=np.asarray(knot_data["OMS_ghost_mask"], dtype=bool)
+        )
+        grp.create_dataset("ltts", data=np.asarray(knot_data["ltts"], dtype=np.float64))
+
+        # Scalar metadata as group attributes
+        grp.attrs["t0"] = float(knot_data["t0"])
+        grp.attrs["t_start"] = float(knot_data["t_start"])
+        grp.attrs["t_end"] = float(knot_data["t_end"])
