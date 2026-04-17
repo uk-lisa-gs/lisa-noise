@@ -41,13 +41,6 @@ extras = [
         "bilby",
         "pycbc"
 ]
-jax = [
-        "jax",
-]
-test = [
-	"pytest",
-	"pytest-cov"
-]
 docs = [
         "genbadge[coverage]",
         "sphinx",
@@ -61,6 +54,7 @@ dev = [
 	"pre-commit",
 	"pytest",
 	"ruff",
+	"pytest-cov",
 	"jax",
 ]
 
