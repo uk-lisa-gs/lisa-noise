@@ -10,3 +10,10 @@ installation
 usage
 pipeline
 ```
+
+```{toctree}
+:maxdepth: 2
+:caption: Examples
+
+examples/index
+```
