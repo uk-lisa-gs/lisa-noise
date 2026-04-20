@@ -47,6 +47,7 @@ docs = [
         "sphinx",
         "furo",
         "myst-nb",
+        "sphinx-autoapi",
 ]
 lint = [
 	"ruff",

@@ -9,6 +9,8 @@ Python package to estimate the noise properties of the Laser Interferometer Spac
 installation
 usage
 pipeline
+config
+contributing
 ```
 
 ```{toctree}

@@ -2,10 +2,15 @@
 
 ## Modelled approach
 
-The modelled approach parameterises the two fundamental LISA instrument noise
+The modelled approach:
+
+1.  parameterises the two fundamental LISA instrument noise
 sources — **OMS** (Optical Metrology System) and **TMI** (Test Mass
-Interferometer) — as splines, then propagates them through SEGWO to predict
-the XYZ PSD and CSD matrix used in the Whittle likelihood.
+Interferometer) — as splines (offline).
+2. These splines for the fundamental noises are then propagates them through SEGWO to predict
+the XYZ PSD and CSD matrix used in the Whittle likelihood (offline).
+3. Routines are built to mask the turning points to avoid numerical issues in the likelihood (online). 
+4. To compute the likelihood, fast routines are used to compute the determinant/inverse of the masked covariances matrices (online). 
 
 ### Basic example
 
