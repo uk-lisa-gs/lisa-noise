@@ -46,7 +46,7 @@ docs = [
         "genbadge[coverage]",
         "sphinx",
         "furo",
-        "myst-parser",
+        "myst-nb",
 ]
 lint = [
 	"ruff",
