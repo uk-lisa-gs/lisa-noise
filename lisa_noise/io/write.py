@@ -8,11 +8,15 @@ knot-based noise model representation estimated from MCMC posterior samples:
   computes the posterior-median knot values, and returns a dict ready to write.
 - `write_knots`: Writes the knot representation for one segment into an HDF5
   file, including pre-evaluated LTT scalars and segment metadata.
+- 'write_mle': Writes the MLE values for the knots for one segment including
+  useful metadata.
 
 The output is compact (well under 1 KB per segment) and self-contained.
 Downstream users can reconstruct the full TDI-2 covariance matrix using
 `lisa_noise.io.read.build_covariance_from_knots`.
 """
+
+from __future__ import annotations
 
 import pathlib
 
@@ -200,3 +204,59 @@ def write_knots(output_path, segment_name, knot_data, overwrite=False):
         grp.attrs["t0"] = float(knot_data["t0"])
         grp.attrs["t_start"] = float(knot_data["t_start"])
         grp.attrs["t_end"] = float(knot_data["t_end"])
+Write LISA noise estimation results to HDF5 files.
+
+
+
+def write_mle(
+    filepath: str,
+    x_mle: np.ndarray,
+    knots: dict,
+    *,
+    converged: bool = True,
+    n_iter: int = 0,
+    segment: str = "segment0",
+    science_band: tuple = (1e-4, 1e-1),
+) -> None:
+    """Write MLE results to an HDF5 file. WILL REFACTOR INTO PIPELINE LATER
+
+    Parameters
+    ----------
+    filepath : str
+        Path to the output HDF5 file (will be overwritten if it exists).
+    x_mle : (ndim,) ndarray
+        MLE parameter vector — log₁₀ PSD values at free knots, TMA then OMS.
+    knots : dict
+        Output of ``build_knots``, used to extract knot frequencies.
+    converged : bool, optional
+        Whether the optimiser converged according to scipy.
+    n_iter : int, optional
+        Number of optimiser iterations.
+    segment : str, optional
+        Label for the data segment processed, e.g. ``"segment0"``.
+    science_band : (float, float), optional
+        ``(f_low, f_high)`` science-band limits in Hz.
+    """
+    tma, oms = knots["tma"], knots["oms"]
+    tma_freqs = tma["freq"][~tma["ghost_mask"]]
+    oms_freqs = oms["freq"][~oms["ghost_mask"]]
+    n_free_tma = len(tma_freqs)
+    n_free_oms = len(oms_freqs)
+
+    with h5py.File(filepath, "w") as f:
+        # ── MLE results ──────────────────────────────────────────────────────
+        mle = f.create_group("mle")
+        mle.create_dataset("params", data=x_mle)
+        mle.create_dataset("tma_knot_freqs", data=tma_freqs)
+        mle.create_dataset("oms_knot_freqs", data=oms_freqs)
+        mle.attrs["n_free_tma"] = n_free_tma
+        mle.attrs["n_free_oms"] = n_free_oms
+
+        # ── Run metadata ─────────────────────────────────────────────────────
+        meta = f.create_group("metadata")
+        meta.attrs["segment"] = segment
+        meta.attrs["n_dim"] = n_free_tma + n_free_oms
+        meta.attrs["converged"] = bool(converged)
+        meta.attrs["n_iter"] = int(n_iter)
+        meta.attrs["science_band_low_hz"] = float(science_band[0])
+        meta.attrs["science_band_high_hz"] = float(science_band[1])
