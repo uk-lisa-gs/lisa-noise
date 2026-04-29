@@ -204,8 +204,6 @@ def write_knots(output_path, segment_name, knot_data, overwrite=False):
         grp.attrs["t0"] = float(knot_data["t0"])
         grp.attrs["t_start"] = float(knot_data["t_start"])
         grp.attrs["t_end"] = float(knot_data["t_end"])
-Write LISA noise estimation results to HDF5 files.
-
 
 
 def write_mle(
