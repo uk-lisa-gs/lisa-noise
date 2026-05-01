@@ -109,8 +109,8 @@ def main():
     parser.add_argument(
         "--result",
         required=True,
-        metavar="SEG.h5",
-        help="Inference result HDF5 (from write_inference_result).",
+        metavar="DIR_OR_FILE",
+        help="Results directory (requires --segment) or path to a single segment HDF5.",
     )
     parser.add_argument(
         "--data",
@@ -119,12 +119,36 @@ def main():
         help="Processed segment data HDF5 (MojitoProcessor output).",
     )
     parser.add_argument(
+        "--segment",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Segment index. Required when --result is a directory.",
+    )
+    parser.add_argument(
+        "--save_result",
+        type=lambda x: x.lower() in ("true", "1", "yes"),
+        default=False,
+        metavar="BOOL",
+        help="If true, save the figure as segment_N_verify.png in the current directory.",
+    )
+    parser.add_argument(
         "--output",
         default=None,
         metavar="PLOT.png",
-        help="Save figure to path (omit for interactive display).",
+        help="Explicit output path (overrides --save_result).",
     )
     args = parser.parse_args()
+
+    # Resolve result file path
+    from pathlib import Path
+    result_path = Path(args.result)
+    if result_path.is_dir():
+        if args.segment is None:
+            parser.error("--segment N is required when --result is a directory.")
+        result_file = result_path / f"segment_{args.segment}.h5"
+    else:
+        result_file = result_path
 
     # -- Load MLE result -------------------------------------------------------
     (
@@ -136,7 +160,7 @@ def main():
         oms_ghost_mask,
         mle_tma,
         mle_oms,
-    ) = _load_inference_result(args.result)
+    ) = _load_inference_result(result_file)
 
     print(f"Segment:      {seg_idx}")
     print(f"Science band: {science_band[0]:.2e} – {science_band[1]:.2e} Hz")
@@ -268,8 +292,15 @@ def main():
 
     fig.tight_layout()
     if args.output:
-        fig.savefig(args.output, dpi=150, bbox_inches="tight")
-        print(f"Saved → {args.output}")
+        output_path = args.output
+    elif args.save_result:
+        output_path = f"segment_{seg_idx}_verify.png"
+    else:
+        output_path = None
+
+    if output_path:
+        fig.savefig(output_path, dpi=150, bbox_inches="tight")
+        print(f"Saved → {output_path}")
     else:
         plt.show()
 
