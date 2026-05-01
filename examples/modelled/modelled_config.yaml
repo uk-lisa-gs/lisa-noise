@@ -1,14 +1,14 @@
 general:
-  n_segments: 2
-  input_file: "/path/to/processed_noise_segments.h5"
-  output_directory: "/path/to/output_directory/"
-  overwrite: false     # if true, delete any existing backend and restart                                                                                                    
+  n_segments: 0
+  input_file: "/data/altair/lisa/mojito_data/processed_segments/processed_noise_segments.h5"
+  output_directory: "/data/altair/lisa/mojito_data/results_from_pipeline"
+  overwrite: False     # if true, delete any existing backend and restart                                                                                                    
   model: "modelled"
   use_jax: true
 
 # ── Prior ─────────────────────────────────────────────────────────────────────                                                                                             
 prior:
-  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units                                                                                            
+  width_dex: 10.0   # full width of the uniform prior on each knot in log10 units                                                                                            
 
 # ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
 inference:
