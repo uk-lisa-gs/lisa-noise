@@ -61,7 +61,8 @@ dev = [
 ]
 
 [project.scripts]
-lisa-noise-pipe = "lisa_noise.cli.lisa_noise_pipe:main"
+lisa-noise-pipe   = "lisa_noise.cli.lisa_noise_pipe:main"
+lisa-noise-verify = "lisa_noise.cli.verify:main"
 
 [project.urls]
 "Homepage" = "https://github.com/uk-lisa-gs/lisa-noise"
