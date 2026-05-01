@@ -161,6 +161,8 @@ def main():
     l1_xyz = _interp_l1(ne["xyz"][0])   # (Nf, 3, 3) on freq_sci
     l1_aet = _interp_l1(ne["aet"][0])   # (Nf, 3, 3) on freq_sci
     print(f"L1 noise estimate: day 0, interpolated onto {len(freq_sci)} science-band bins")
+    print(f"  L1 xyz[X] range: {l1_xyz[:, 0, 0].min():.2e} – {l1_xyz[:, 0, 0].max():.2e} Hz⁻¹")
+    print(f"  L1 aet[A] range: {l1_aet[:, 0, 0].min():.2e} – {l1_aet[:, 0, 0].max():.2e} Hz⁻¹")
 
     # -- Reconstruct TDI2NoiseModel and evaluate at MLE ------------------------
     knots  = _reconstruct_knots(tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms)
@@ -203,10 +205,10 @@ def main():
             ax = axes[row_idx, col_idx]
             ax.loglog(freq_sci, psd_data, color="0.72", lw=0.5, alpha=0.8,
                       label="Periodogram")
-            ax.loglog(freq_sci, l1_diag,  color="C1",   lw=1.4, ls="--",
-                      label="L1 noise estimate")
             ax.loglog(freq_sci, mle_psd,  color="C0",   lw=1.8,
                       label="MLE model")
+            ax.loglog(freq_sci, l1_diag,  color="red",  lw=1.4, ls="--",
+                      label="L1 noise estimate")
             ax.set_ylabel(f"TDI-{ch} PSD [Hz$^{{-1}}$]")
             ax.set_xlim(science_band)
             ax.grid(True, which="both", alpha=0.3)
