@@ -25,9 +25,15 @@ class Pipeline:
     @classmethod
     def from_config(cls, config_path: str, segment_idx: int) -> Pipeline:
         """Load config once and return the correct pipeline subclass."""
-        config = load_config(config_path)
+        # Read user config first to determine model type, then re-merge so that
+        # modelled_default.yaml provides base values the user config can override.
+        user_cfg = load_config(config_path)
+        model_type = str(user_cfg["general"]["model"])
+        default_path = (
+            Path(__file__).parent.parent / model_type / f"{model_type}_default.yaml"
+        )
+        config = load_config(default_path, config_path) if default_path.exists() else user_cfg
         config["segment_idx"] = segment_idx
-        model_type = str(config["general"]["model"])
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
                 f"Unknown model type {model_type!r}. Available: {list(_PIPELINE_TYPES)}"
@@ -91,6 +97,8 @@ class Pipeline:
         """Load data, build model, and prepare for sampling."""
         self._load_data()
         if self.config["general"]["use_jax"]:
+            import jax
+            jax.config.update("jax_enable_x64", True)  # must precede all JAX array creation
             import jax.numpy as jnp
 
             self._xp = jnp
