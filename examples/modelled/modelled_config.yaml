@@ -1,5 +1,5 @@
 general:
-  n_segments: 15
+  n_segments: 110
   input_file: "/data/altair/lisa/mojito_data/processed_segments/processed_noise_segments_full.h5"
   output_directory: "/data/altair/lisa/mojito_data/results_from_pipeline"
   overwrite: False     # if true, delete any existing backend and restart                                                                                                    
@@ -8,21 +8,21 @@ general:
 
 # ── Prior ─────────────────────────────────────────────────────────────────────                                                                                             
 prior:
-  width_dex: 10.0   # full width of the uniform prior on each knot in log10 units                                                                                            
+  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units                                                                                            
 
 # ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
 inference:
   method: "mle"  # "sampler" or "mle"
   mle:
-    strategy: "single"  # "single" or "zoom", zoom is iterative MLE finder
+    strategy: "zoom"  # "single" or "zoom", zoom is iterative MLE finder
     from_prior: true     # if true, single-round MLE starts are drawn from the prior; otherwise they are drawn from a Gaussian ball around the initial knot values
     n_rounds:    3      # number of zoom rounds
-    n_starts:    50     # random starts per round
+    n_starts:    100     # random starts per round
     zoom_factor: 0.5     # window shrink factor each round
     top_k:       3       # top results kept as centres for next round
-    tol:         1.0e-12  # gradient-norm tolerance (zoom rounds — loose, just find the basin)
+    tol:         1.0e-10  # gradient-norm tolerance (zoom rounds — loose, just find the basin)
     polish_tol:  1.0e-14 # gradient-norm tolerance (final polish — tight)
-    maxiter:     500     # max L-BFGS-B iterations per start during zoom
+    maxiter:     1000     # max L-BFGS-B iterations per start during zoom
     verbose:     true    # print per-iteration progress
 
 condor:
