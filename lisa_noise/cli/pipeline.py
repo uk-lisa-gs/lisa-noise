@@ -9,7 +9,7 @@ from lisa_noise.io.read import load_segment
 from lisa_noise.io.write import write_inference_result
 from lisa_noise.likelihood.likelihood import log_likelihood
 from lisa_noise.logging import get_logger
-from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
+from lisa_noise.modelled.compute_covariance import TDI2NoiseModel, _interpolate_ltts
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
@@ -233,15 +233,20 @@ class ModelledPipeline(Pipeline):
         self._param_names = [f"tma_{idx}" for idx in range(n_tma)] + [
             f"oms_{idx}" for idx in range(n_oms)
         ]
+        ltts_at_t0 = _interpolate_ltts(self._ltts, self._t0)[0]  # (6,)
         self._metadata = InferenceMetadata(
             model="modelled",
             segment_idx=int(self.config["segment_idx"]),
             science_band=[float(science_band[0]), float(science_band[1])],
             knots={
-                "tma_freq": tma["freq"].tolist(),
-                "tma_ghost_mask": tma["ghost_mask"].astype(int).tolist(),
-                "oms_freq": oms["freq"].tolist(),
-                "oms_ghost_mask": oms["ghost_mask"].astype(int).tolist(),
+                "tma_freq": tma["freq"],
+                "tma_ghost_mask": tma["ghost_mask"].astype(int),
+                "tma_log10_value": tma["log10_value"],
+                "oms_freq": oms["freq"],
+                "oms_ghost_mask": oms["ghost_mask"].astype(int),
+                "oms_log10_value": oms["log10_value"],
+                "ltts": ltts_at_t0,
+                "t0": float(self._t0),
             },
         )
 
