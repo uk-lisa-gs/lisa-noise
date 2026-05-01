@@ -15,7 +15,10 @@ during MCMC.
 
 from __future__ import annotations
 
+
 import math
+import h5py
+import pathlib
 from typing import Any
 
 import numpy as np
@@ -234,3 +237,84 @@ class TDI2NoiseModel:
             S_tma_frac[:, xp.newaxis, xp.newaxis] * self._tma_kernel
             + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel
         )
+
+def build_covariance_from_knots(path, freq, t0):
+    """Reconstruct the TDI-2 covariance matrix from a compact knot file.
+
+    Selects the segment whose stored ``t0`` is closest to the requested ``t0``,
+    then evaluates the TDI-2 XYZ covariance at the posterior-median knot values
+    and the pre-evaluated LTT geometry for that segment.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to an HDF5 knot file written by
+        :func:`~lisa_noise.io.write.write_knots`.
+    freq : ndarray, shape (Nf,)
+        Frequency grid in Hz at which to evaluate the covariance.
+    t0 : float
+        Requested TCB epoch in seconds.  The segment with the nearest stored
+        ``t0`` is used.
+
+    Returns
+    -------
+    covariance : ndarray, shape (Nf, 3, 3), complex
+        TDI-2 XYZ covariance matrix evaluated at the posterior-median knots.
+    """
+    path = pathlib.Path(path)
+
+    with h5py.File(path, "r") as f:
+        seg_names = list(f.keys())
+
+        # ── Find the segment with the nearest stored t0 ──────────────────────
+        stored_t0s = np.array([f[seg].attrs["t0"] for seg in seg_names])
+        nearest = seg_names[int(np.argmin(np.abs(stored_t0s - t0)))]
+        grp = f[nearest]
+
+        # ── Load knot arrays ─────────────────────────────────────────────────
+        tma_knot_freqs = grp["TMA_knots"][:]
+        tma_log_vals = grp["TMA_log_knot_vals"][:]
+        tma_ghost_mask = grp["TMA_ghost_mask"][:].astype(bool)
+
+        oms_knot_freqs = grp["OMS_knots"][:]
+        oms_log_vals = grp["OMS_log_knot_vals"][:]
+        oms_ghost_mask = grp["OMS_ghost_mask"][:].astype(bool)
+
+        ltts = grp["ltts"][:]  # (6,) pre-evaluated at t0_stored
+        t0_stored = float(grp.attrs["t0"])
+
+    # ── Reconstruct knots dict ───────────────────────────────────────────────
+    knots = {
+        "tma": {
+            "freq": tma_knot_freqs,
+            "log10_value": tma_log_vals,
+            "ghost_mask": tma_ghost_mask,
+        },
+        "oms": {
+            "freq": oms_knot_freqs,
+            "log10_value": oms_log_vals,
+            "ghost_mask": oms_ghost_mask,
+        },
+    }
+
+    # ── Wrap stored LTT scalars into a minimal metadata dict ─────────────────
+    # _interpolate_ltts uses scipy interp1d which requires >= 2 points.
+    # Duplicating the stored value at two bracketing times gives a constant
+    # interpolant that returns the exact stored scalar at t0_stored.
+    ltt_keys = ["12", "23", "31", "13", "32", "21"]
+    metadata = {
+        "ltt_times": np.array([t0_stored - 1.0, t0_stored + 1.0]),
+        "ltts": {k: np.array([v, v]) for k, v in zip(ltt_keys, ltts)},
+    }
+
+    # ── Build model and evaluate ─────────────────────────────────────────────
+    noise_model = TDI2NoiseModel(freq, metadata, knots, t0=t0_stored)
+
+    params = np.concatenate(
+        [
+            tma_log_vals[~tma_ghost_mask],
+            oms_log_vals[~oms_ghost_mask],
+        ]
+    )
+
+    return noise_model(freq, params)  # (Nf, 3, 3) complex
