@@ -22,8 +22,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from MojitoProcessor.io.read import load_processed
-from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
-from lisa_noise.modelled.knots import psds_from_cfg
+from lisa_noise.modelled.compute_covariance import build_covariance_from_knots
 
 # XYZ → AET rotation matrix
 _U_AET = np.array(
@@ -36,68 +35,15 @@ _U_AET = np.array(
 
 
 def _load_inference_result(path):
-    """Read MLE params and knot geometry from a write_inference_result HDF5."""
+    """Read segment metadata from a write_inference_result HDF5."""
     with h5py.File(path, "r") as f:
         segment_idx = int(f["metadata"].attrs["segment_idx"])
         science_band = tuple(float(v) for v in f["metadata/science_band"][:])
-
-        tma_freq = f["metadata/knots/tma_freq"][:]
         tma_ghost_mask = f["metadata/knots/tma_ghost_mask"][:].astype(bool)
-        oms_freq = f["metadata/knots/oms_freq"][:]
         oms_ghost_mask = f["metadata/knots/oms_ghost_mask"][:].astype(bool)
-
-        mle_grp = f["inference/MLE"]
-        tma_keys = sorted(
-            [k for k in mle_grp.attrs if k.startswith("tma_")],
-            key=lambda k: int(k.split("_")[1]),
-        )
-        oms_keys = sorted(
-            [k for k in mle_grp.attrs if k.startswith("oms_")],
-            key=lambda k: int(k.split("_")[1]),
-        )
-        mle_tma = np.array([float(mle_grp.attrs[k]) for k in tma_keys])
-        mle_oms = np.array([float(mle_grp.attrs[k]) for k in oms_keys])
-
-    return (
-        segment_idx,
-        science_band,
-        tma_freq,
-        tma_ghost_mask,
-        oms_freq,
-        oms_ghost_mask,
-        mle_tma,
-        mle_oms,
-    )
-
-
-def _reconstruct_knots(
-    tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms
-):
-    """Rebuild the full knots dict needed by TDI2NoiseModel."""
-    tma_log10 = np.empty(len(tma_freq))
-    tma_log10[~tma_ghost_mask] = mle_tma
-    if tma_ghost_mask.any():
-        S_ghost, _ = psds_from_cfg(tma_freq[tma_ghost_mask])
-        tma_log10[tma_ghost_mask] = np.log10(S_ghost)
-
-    oms_log10 = np.empty(len(oms_freq))
-    oms_log10[~oms_ghost_mask] = mle_oms
-    if oms_ghost_mask.any():
-        _, S_ghost = psds_from_cfg(oms_freq[oms_ghost_mask])
-        oms_log10[oms_ghost_mask] = np.log10(S_ghost)
-
-    return {
-        "tma": {
-            "freq": tma_freq,
-            "log10_value": tma_log10,
-            "ghost_mask": tma_ghost_mask,
-        },
-        "oms": {
-            "freq": oms_freq,
-            "log10_value": oms_log10,
-            "ghost_mask": oms_ghost_mask,
-        },
-    }
+        n_free_tma = int((~tma_ghost_mask).sum())
+        n_free_oms = int((~oms_ghost_mask).sum())
+    return segment_idx, science_band, n_free_tma, n_free_oms
 
 
 def main():
@@ -152,27 +98,17 @@ def main():
         result_file = result_path
 
     # -- Load MLE result -------------------------------------------------------
-    (
-        seg_idx,
-        science_band,
-        tma_freq,
-        tma_ghost_mask,
-        oms_freq,
-        oms_ghost_mask,
-        mle_tma,
-        mle_oms,
-    ) = _load_inference_result(result_file)
+    seg_idx, science_band, n_free_tma, n_free_oms = _load_inference_result(result_file)
 
     print(f"Segment:      {seg_idx}")
     print(f"Science band: {science_band[0]:.2e} – {science_band[1]:.2e} Hz")
-    print(f"Free params:  {len(mle_tma)} TMA + {len(mle_oms)} OMS")
+    print(f"Free params:  {n_free_tma} TMA + {n_free_oms} OMS")
 
     # -- Load processed segment data -------------------------------------------
     processed_data_segments, raw_data = load_processed(args.data, segment_ids=[seg_idx])
     segment_key = f"segment{seg_idx}"
 
     noise_data = processed_data_segments[segment_key]
-    segment_ltts = raw_data[f"{segment_key}_ltts"]
 
     freq, fft_dict = noise_data.fft()
     N = noise_data.N
@@ -215,14 +151,8 @@ def main():
         f"{segment_duration_days:.1f}-day segments), {len(freq_sci)} bins"
     )
 
-    # -- Reconstruct TDI2NoiseModel and evaluate at MLE ------------------------
-    knots = _reconstruct_knots(
-        tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms
-    )
-    model = TDI2NoiseModel(freq_sci, segment_ltts, knots, t0=t0)
-    params = np.concatenate([mle_tma, mle_oms])
-
-    C_mle = np.asarray(model(freq_sci, params))
+    # -- Reconstruct covariance from stored MLE knots --------------------------
+    C_mle = np.asarray(build_covariance_from_knots(result_file, freq_sci, t0))
     C_aet = _U_AET @ C_mle @ _U_AET.T
 
     # -- Periodogram -----------------------------------------------------------
