@@ -123,9 +123,10 @@ def find_mle_zoom(
     zoom_factor: float = 0.5,
     top_k: int = 3,
     rng: np.random.Generator | None = None,
-    tol: float = 1e-8,
+    tol: float = 1e-12,
     polish_tol: float = 1e-14,
     maxiter: int = 2000,
+    verbose: bool = True,
 ) -> MLEResult:
     """Multi-round zooming MLE. Keeps top-K converged results per round as new centres,
     shrinks windows by zoom_factor, then fine tunes the global best at tight tolerance.
@@ -151,6 +152,8 @@ def find_mle_zoom(
         Tolerance for convergence in the final polishing phase.
     maxiter: int
         Maximum number of iterations for the optimiser in both the zoom rounds and polishing phase.
+    verbose: bool
+        If True, print progress information.
     Returns
     ----------
     MLEResult"""
@@ -166,11 +169,15 @@ def find_mle_zoom(
     n_this_round = n_starts
 
     for round_idx in range(n_rounds):
+        if verbose:
+            print(f"Round {round_idx + 1}/{n_rounds}, with tol = {opts['gtol']:.2e} and {n_this_round} starts")
         results = []
         starts_per_centre = max(1, n_this_round // len(centres))
+        iteration = 0
         for lb_c, ub_c in centres:
             sci_bounds = scipy.optimize.Bounds(lb=lb_c, ub=ub_c)
             for x0 in rng.uniform(lb_c, ub_c, size=(starts_per_centre, len(lb))):
+                iteration += 1
                 r = MLEResult._from_scipy(
                     scipy.optimize.minimize(
                         objective,
@@ -184,6 +191,8 @@ def find_mle_zoom(
                 results.append(r)
                 if best is None or r.log_likelihood > best.log_likelihood:
                     best = r
+                if verbose:
+                    print(f"  Iteration {iteration}: logL={r.log_likelihood:.6f}, best={best.log_likelihood:.6f}")
         top = sorted(
             [r for r in results if r.converged and r.nit > 1] or results,
             key=lambda r: r.log_likelihood,
