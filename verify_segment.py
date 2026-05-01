@@ -14,6 +14,7 @@ Usage
         --data    /path/to/processed_segments.h5 \
         [--output  plot.png]          # omit to show interactively
 """
+
 import argparse
 
 import h5py
@@ -36,6 +37,7 @@ _U_AET = np.array(
 
 # ── HDF5 helpers ──────────────────────────────────────────────────────────────
 
+
 def _load_inference_result(path):
     """Read MLE params and knot geometry from a write_inference_result HDF5.
 
@@ -48,15 +50,15 @@ def _load_inference_result(path):
     mle_tma, mle_oms : free-knot MLE log10 values
     """
     with h5py.File(path, "r") as f:
-        segment_idx  = int(f["metadata"].attrs["segment_idx"])
+        segment_idx = int(f["metadata"].attrs["segment_idx"])
         science_band = tuple(float(v) for v in f["metadata/science_band"][:])
 
-        tma_freq       = f["metadata/knots/tma_freq"][:]
+        tma_freq = f["metadata/knots/tma_freq"][:]
         tma_ghost_mask = f["metadata/knots/tma_ghost_mask"][:].astype(bool)
-        oms_freq       = f["metadata/knots/oms_freq"][:]
+        oms_freq = f["metadata/knots/oms_freq"][:]
         oms_ghost_mask = f["metadata/knots/oms_ghost_mask"][:].astype(bool)
 
-        mle_grp  = f["inference/MLE"]
+        mle_grp = f["inference/MLE"]
         tma_keys = sorted(
             [k for k in mle_grp.attrs if k.startswith("tma_")],
             key=lambda k: int(k.split("_")[1]),
@@ -68,10 +70,21 @@ def _load_inference_result(path):
         mle_tma = np.array([float(mle_grp.attrs[k]) for k in tma_keys])
         mle_oms = np.array([float(mle_grp.attrs[k]) for k in oms_keys])
 
-    return segment_idx, science_band, tma_freq, tma_ghost_mask, oms_freq, oms_ghost_mask, mle_tma, mle_oms
+    return (
+        segment_idx,
+        science_band,
+        tma_freq,
+        tma_ghost_mask,
+        oms_freq,
+        oms_ghost_mask,
+        mle_tma,
+        mle_oms,
+    )
 
 
-def _reconstruct_knots(tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms):
+def _reconstruct_knots(
+    tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms
+):
     """Rebuild the full knots dict needed by TDI2NoiseModel.
 
     Ghost knot log10 values are re-derived from the parametric instrument model —
@@ -90,29 +103,58 @@ def _reconstruct_knots(tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_ma
         oms_log10[oms_ghost_mask] = np.log10(S_ghost)
 
     return {
-        "tma": {"freq": tma_freq, "log10_value": tma_log10, "ghost_mask": tma_ghost_mask},
-        "oms": {"freq": oms_freq, "log10_value": oms_log10, "ghost_mask": oms_ghost_mask},
+        "tma": {
+            "freq": tma_freq,
+            "log10_value": tma_log10,
+            "ghost_mask": tma_ghost_mask,
+        },
+        "oms": {
+            "freq": oms_freq,
+            "log10_value": oms_log10,
+            "ghost_mask": oms_ghost_mask,
+        },
     }
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
+
 
 def main():
     parser = argparse.ArgumentParser(
         description="Verify MLE noise inference for one segment.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--result", required=True, metavar="SEG.h5",
-                        help="Inference result HDF5 (from write_inference_result).")
-    parser.add_argument("--data",   required=True, metavar="PROCESSED.h5",
-                        help="Processed segment data HDF5 (MojitoProcessor output).")
-    parser.add_argument("--output", default=None, metavar="PLOT.png",
-                        help="Save figure to path (omit for interactive display).")
+    parser.add_argument(
+        "--result",
+        required=True,
+        metavar="SEG.h5",
+        help="Inference result HDF5 (from write_inference_result).",
+    )
+    parser.add_argument(
+        "--data",
+        required=True,
+        metavar="PROCESSED.h5",
+        help="Processed segment data HDF5 (MojitoProcessor output).",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        metavar="PLOT.png",
+        help="Save figure to path (omit for interactive display).",
+    )
     args = parser.parse_args()
 
     # -- Load MLE result -------------------------------------------------------
-    seg_idx, science_band, tma_freq, tma_ghost_mask, oms_freq, oms_ghost_mask, mle_tma, mle_oms = \
-        _load_inference_result(args.result)
+    (
+        seg_idx,
+        science_band,
+        tma_freq,
+        tma_ghost_mask,
+        oms_freq,
+        oms_ghost_mask,
+        mle_tma,
+        mle_oms,
+    ) = _load_inference_result(args.result)
 
     print(f"Segment:      {seg_idx}")
     print(f"Science band: {science_band[0]:.2e} – {science_band[1]:.2e} Hz")
@@ -120,13 +162,15 @@ def main():
 
     # -- Load processed segment data -------------------------------------------
     processed_data_segments, raw_data = load_processed(args.data, segment_ids=[seg_idx])
-    segment_key  = f"segment{seg_idx}"
+    segment_key = f"segment{seg_idx}"
 
-    noise_data    = processed_data_segments[segment_key]
-    segment_ltts  = raw_data[f"{segment_key}_ltts"]   # LTT metadata dict for TDI2NoiseModel
+    noise_data = processed_data_segments[segment_key]
+    segment_ltts = raw_data[
+        f"{segment_key}_ltts"
+    ]  # LTT metadata dict for TDI2NoiseModel
 
     freq, fft_dict = noise_data.fft()
-    N  = noise_data.N
+    N = noise_data.N
     dt = noise_data.dt
     t0 = noise_data.t0
 
@@ -142,8 +186,8 @@ def main():
     # Use day 0. Frequency axis runs from 1e-5 to 1 Hz (log-spaced, 1000 bins).
     # Divide by laser_frequency to convert to fractional-frequency units, then
     # interpolate onto freq_sci so all three lines share the same grid.
-    ne           = raw_data["noise_estimates"]
-    laser_freq   = float(raw_data["metadata"]["laser_frequency"])
+    ne = raw_data["noise_estimates"]
+    laser_freq = float(raw_data["metadata"]["laser_frequency"])
     l1_freq_full = np.logspace(-5, 0, ne["xyz"].shape[1])
 
     def _interp_l1(covariance_day):
@@ -158,44 +202,73 @@ def main():
                 )
         return out
 
-    l1_xyz = _interp_l1(ne["xyz"][0])   # (Nf, 3, 3) on freq_sci
-    l1_aet = _interp_l1(ne["aet"][0])   # (Nf, 3, 3) on freq_sci
-    print(f"L1 noise estimate: day 0, interpolated onto {len(freq_sci)} science-band bins")
-    print(f"  L1 xyz[X] range: {l1_xyz[:, 0, 0].min():.2e} – {l1_xyz[:, 0, 0].max():.2e} Hz⁻¹")
-    print(f"  L1 aet[A] range: {l1_aet[:, 0, 0].min():.2e} – {l1_aet[:, 0, 0].max():.2e} Hz⁻¹")
+    l1_xyz = _interp_l1(ne["xyz"][0])  # (Nf, 3, 3) on freq_sci
+    l1_aet = _interp_l1(ne["aet"][0])  # (Nf, 3, 3) on freq_sci
+    print(
+        f"L1 noise estimate: day 0, interpolated onto {len(freq_sci)} science-band bins"
+    )
+    print(
+        f"  L1 xyz[X] range: {l1_xyz[:, 0, 0].min():.2e} – {l1_xyz[:, 0, 0].max():.2e} Hz⁻¹"
+    )
+    print(
+        f"  L1 aet[A] range: {l1_aet[:, 0, 0].min():.2e} – {l1_aet[:, 0, 0].max():.2e} Hz⁻¹"
+    )
 
     # -- Reconstruct TDI2NoiseModel and evaluate at MLE ------------------------
-    knots  = _reconstruct_knots(tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms)
-    model  = TDI2NoiseModel(freq_sci, segment_ltts, knots, t0=t0)
+    knots = _reconstruct_knots(
+        tma_freq, tma_ghost_mask, mle_tma, oms_freq, oms_ghost_mask, mle_oms
+    )
+    model = TDI2NoiseModel(freq_sci, segment_ltts, knots, t0=t0)
     params = np.concatenate([mle_tma, mle_oms])
 
-    C_mle = np.asarray(model(freq_sci, params))   # (Nf, 3, 3) complex XYZ
-    C_aet = _U_AET @ C_mle @ _U_AET.T             # (Nf, 3, 3) complex AET
+    C_mle = np.asarray(model(freq_sci, params))  # (Nf, 3, 3) complex XYZ
+    C_aet = _U_AET @ C_mle @ _U_AET.T  # (Nf, 3, 3) complex AET
 
     # -- Periodogram -----------------------------------------------------------
     psd_fac = 2.0 * dt / N
-    pgram   = np.abs(data_arr) ** 2 * psd_fac     # (Nf, 3)  X, Y, Z
+    pgram = np.abs(data_arr) ** 2 * psd_fac  # (Nf, 3)  X, Y, Z
 
     Xf, Yf, Zf = data_arr[:, 0], data_arr[:, 1], data_arr[:, 2]
-    pgram_A = np.abs((Zf - Xf)           / np.sqrt(2)) ** 2 * psd_fac
-    pgram_E = np.abs((Xf - 2*Yf + Zf)   / np.sqrt(6)) ** 2 * psd_fac
-    pgram_T = np.abs((Xf + Yf + Zf)      / np.sqrt(3)) ** 2 * psd_fac
+    pgram_A = np.abs((Zf - Xf) / np.sqrt(2)) ** 2 * psd_fac
+    pgram_E = np.abs((Xf - 2 * Yf + Zf) / np.sqrt(6)) ** 2 * psd_fac
+    pgram_T = np.abs((Xf + Yf + Zf) / np.sqrt(3)) ** 2 * psd_fac
 
     # -- Figure ----------------------------------------------------------------
     fig, axes = plt.subplots(3, 2, figsize=(14, 10), sharex=True)
-    fig.suptitle(f"Segment {seg_idx} — MLE covariance vs L1 estimate & periodogram",
-                 fontsize=13)
+    fig.suptitle(
+        f"Segment {seg_idx} — MLE covariance vs L1 estimate & periodogram", fontsize=13
+    )
 
     rows = [
-        ("X", pgram[:, 0], np.real(C_mle[:, 0, 0]),
-         "A", pgram_A,     np.real(C_aet[:, 0, 0])),
-        ("Y", pgram[:, 1], np.real(C_mle[:, 1, 1]),
-         "E", pgram_E,     np.real(C_aet[:, 1, 1])),
-        ("Z", pgram[:, 2], np.real(C_mle[:, 2, 2]),
-         "T", pgram_T,     np.real(C_aet[:, 2, 2])),
+        (
+            "X",
+            pgram[:, 0],
+            np.real(C_mle[:, 0, 0]),
+            "A",
+            pgram_A,
+            np.real(C_aet[:, 0, 0]),
+        ),
+        (
+            "Y",
+            pgram[:, 1],
+            np.real(C_mle[:, 1, 1]),
+            "E",
+            pgram_E,
+            np.real(C_aet[:, 1, 1]),
+        ),
+        (
+            "Z",
+            pgram[:, 2],
+            np.real(C_mle[:, 2, 2]),
+            "T",
+            pgram_T,
+            np.real(C_aet[:, 2, 2]),
+        ),
     ]
 
-    for row_idx, (xyz_ch, psd_xyz, mle_xyz, aet_ch, psd_aet, mle_aet) in enumerate(rows):
+    for row_idx, (xyz_ch, psd_xyz, mle_xyz, aet_ch, psd_aet, mle_aet) in enumerate(
+        rows
+    ):
         for col_idx, (ch, psd_data, mle_psd, l1_diag) in enumerate(
             [
                 (xyz_ch, psd_xyz, mle_xyz, l1_xyz[:, row_idx, row_idx]),
@@ -203,12 +276,18 @@ def main():
             ]
         ):
             ax = axes[row_idx, col_idx]
-            ax.loglog(freq_sci, psd_data, color="0.72", lw=0.5, alpha=0.8,
-                      label="Periodogram")
-            ax.loglog(freq_sci, mle_psd,  color="C0",   lw=1.8,
-                      label="MLE model")
-            ax.loglog(freq_sci, l1_diag,  color="red",  lw=1.4, ls="--",
-                      label="L1 noise estimate")
+            ax.loglog(
+                freq_sci, psd_data, color="0.72", lw=0.5, alpha=0.8, label="Periodogram"
+            )
+            ax.loglog(freq_sci, mle_psd, color="C0", lw=1.8, label="MLE model")
+            ax.loglog(
+                freq_sci,
+                l1_diag,
+                color="red",
+                lw=1.4,
+                ls="--",
+                label="L1 noise estimate",
+            )
             ax.set_ylabel(f"TDI-{ch} PSD [Hz$^{{-1}}$]")
             ax.set_xlim(science_band)
             ax.grid(True, which="both", alpha=0.3)
