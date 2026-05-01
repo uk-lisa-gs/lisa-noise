@@ -12,7 +12,16 @@ prior:
 
 # ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
 inference:
-  method: "mle"  # "sampler" or "mle"                                                                                                                                        
+  method: "mle"  # "sampler" or "mle"
+  mle:
+    n_rounds:    3       # number of zoom rounds
+    n_starts:    50     # random starts per round
+    zoom_factor: 0.5     # window shrink factor each round
+    top_k:       3       # top results kept as centres for next round
+    tol:         1.0e-4  # gradient-norm tolerance (zoom rounds — loose, just find the basin)
+    polish_tol:  1.0e-14 # gradient-norm tolerance (final polish — tight)
+    maxiter:     300     # max L-BFGS-B iterations per start during zoom
+    verbose:     true    # print per-iteration progress
 
 condor:
   request_memory: "4 GB"
