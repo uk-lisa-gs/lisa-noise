@@ -25,5 +25,5 @@ If the user wants more information about the progress of the pipeline, they can 
 After the pipeline has run, sanity-check the MLE output for a given segment by comparing the reconstructed noise covariance against the L1 noise estimates and the data periodogram:
 
 ```bash
-lisa-noise-verify  --result path/to/results/ --data processed_segments.h5 --segment 1 --save_result True
+lisa-noise-verify  --result path/to/results/ --data processed_segments.h5 --segment 1 --save_result True --output path/to/directory/plot.png
 ```
