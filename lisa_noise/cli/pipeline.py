@@ -32,7 +32,11 @@ class Pipeline:
         default_path = (
             Path(__file__).parent.parent / model_type / f"{model_type}_default.yaml"
         )
-        config = load_config(default_path, config_path) if default_path.exists() else user_cfg
+        config = (
+            load_config(default_path, config_path)
+            if default_path.exists()
+            else user_cfg
+        )
         config["segment_idx"] = segment_idx
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
@@ -98,7 +102,10 @@ class Pipeline:
         self._load_data()
         if self.config["general"]["use_jax"]:
             import jax
-            jax.config.update("jax_enable_x64", True)  # must precede all JAX array creation
+
+            jax.config.update(
+                "jax_enable_x64", True
+            )  # must precede all JAX array creation
             import jax.numpy as jnp
 
             self._xp = jnp

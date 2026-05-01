@@ -170,7 +170,9 @@ def find_mle_zoom(
 
     for round_idx in range(n_rounds):
         if verbose:
-            print(f"Round {round_idx + 1}/{n_rounds}, with tol = {opts['gtol']:.2e} and {n_this_round} starts")
+            print(
+                f"Round {round_idx + 1}/{n_rounds}, with tol = {opts['gtol']:.2e} and {n_this_round} starts"
+            )
         results = []
         starts_per_centre = max(1, n_this_round // len(centres))
         iteration = 0
@@ -192,7 +194,9 @@ def find_mle_zoom(
                 if best is None or r.log_likelihood > best.log_likelihood:
                     best = r
                 if verbose:
-                    print(f"  Iteration {iteration}: logL={r.log_likelihood:.6f}, best={best.log_likelihood:.6f}")
+                    print(
+                        f"  Iteration {iteration}: logL={r.log_likelihood:.6f}, best={best.log_likelihood:.6f}"
+                    )
         top = sorted(
             [r for r in results if r.converged and r.nit > 1] or results,
             key=lambda r: r.log_likelihood,
