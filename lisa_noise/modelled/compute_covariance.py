@@ -238,6 +238,7 @@ class TDI2NoiseModel:
             + S_oms_frac[:, xp.newaxis, xp.newaxis] * self._oms_kernel
         )
 
+
 def build_covariance_from_knots(path, freq, t0):
     """Reconstruct the TDI-2 covariance matrix from a compact knot file.
 
