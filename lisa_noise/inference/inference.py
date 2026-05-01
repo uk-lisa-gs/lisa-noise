@@ -26,7 +26,9 @@ class Inference:
             f"Unknown inference method {self.method!r}. Supported: 'mle', 'sampler'."
         )
 
-    # Keys specific to find_mle_zoom — stripped when using the single strategy.
+    # Keys only valid for the single strategy — stripped when using zoom.
+    _SINGLE_ONLY_KEYS = {"from_prior"}
+    # Keys only valid for zoom — stripped when using the single strategy.
     _ZOOM_KEYS = {"n_rounds", "n_starts", "zoom_factor", "top_k", "polish_tol"}
 
     def _run_mle(self, **kwargs: Any) -> InferenceData:
@@ -56,11 +58,14 @@ class Inference:
             )
         else:
             # Multi-round zooming search (default).
+            zoom_opts = {
+                k: v for k, v in opts.items() if k not in self._SINGLE_ONLY_KEYS
+            }
             _logger.info(f"Running MLE (find_mle_zoom) — {n_params} free parameters")
             result = find_mle_zoom(
                 kwargs["log_likelihood"],
                 kwargs["bounds"],
-                **opts,
+                **zoom_opts,
             )
 
         _logger.info(
