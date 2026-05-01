@@ -142,6 +142,7 @@ def main():
 
     # Resolve result file path
     from pathlib import Path
+
     result_path = Path(args.result)
     if result_path.is_dir():
         if args.segment is None:
