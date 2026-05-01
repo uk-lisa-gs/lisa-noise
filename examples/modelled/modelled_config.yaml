@@ -8,7 +8,7 @@ general:
 
 # ── Prior ─────────────────────────────────────────────────────────────────────                                                                                             
 prior:
-  width_dex: 10.0   # full width of the uniform prior on each knot in log10 units                                                                                            
+  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units                                                                                            
 
 # ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
 inference:
