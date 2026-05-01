@@ -203,9 +203,17 @@ def main():
                 )
         return out
 
-    l1_xyz = _interp_l1(ne["xyz"][0])
-    l1_aet = _interp_l1(ne["aet"][0])
-    print(f"L1 noise estimate: day 0, {len(freq_sci)} science-band bins")
+    # Map segment → day index: segment N starts at N × segment_duration days.
+    segment_duration_days = N * dt / 86400.0
+    day_idx = int(round(seg_idx * segment_duration_days))
+    day_idx = min(day_idx, ne["xyz"].shape[0] - 1)  # safety clip
+
+    l1_xyz = _interp_l1(ne["xyz"][day_idx])
+    l1_aet = _interp_l1(ne["aet"][day_idx])
+    print(
+        f"L1 noise estimate: day {day_idx} (segment {seg_idx}, "
+        f"{segment_duration_days:.1f}-day segments), {len(freq_sci)} bins"
+    )
 
     # -- Reconstruct TDI2NoiseModel and evaluate at MLE ------------------------
     knots = _reconstruct_knots(

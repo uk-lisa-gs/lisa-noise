@@ -5,6 +5,9 @@ import os
 import sys
 from lisa_noise.cli.schedulers import build_condor, build_slurm
 from lisa_noise.config import load_config
+from lisa_noise.logging import get_logger, setup_logging
+
+_logger = get_logger("cli")
 
 
 def _run_segment(config_path: str, segment_idx: int) -> None:
@@ -22,7 +25,7 @@ def cmd_submit(args: argparse.Namespace) -> None:
     config = load_config(args.config)
 
     n_segments = int(config["general"]["n_segments"])
-    print(f"Found {n_segments} segments.")
+    _logger.info(f"Found {n_segments} segments.")
 
     if n_segments == 0:
         sys.exit("No segments found — check your config and data file.")
@@ -66,9 +69,21 @@ def main() -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    # Shared verbose flag added to every subparser so it can appear after the
+    # subcommand name (e.g. "run --config ... --verbose").
+    _verbose = argparse.ArgumentParser(add_help=False)
+    _verbose.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        default=False,
+        help="Enable pipeline logging (default: silent).",
+    )
+
     # -- submit ----------------------------------------------------------------
     sp = subparsers.add_parser(
         "submit",
+        parents=[_verbose],
         help="Build DAG and submit files for the chosen scheduler.",
     )
     sp.add_argument("--config", required=True, metavar="CONFIG.yaml")
@@ -87,6 +102,7 @@ def main() -> None:
     # -- run -------------------------------------------------------------------
     rp = subparsers.add_parser(
         "run",
+        parents=[_verbose],
         help="Run all segments sequentially, or one segment in worker mode.",
     )
     rp.add_argument("--config", required=True, metavar="CONFIG.yaml")
@@ -95,11 +111,13 @@ def main() -> None:
     # -- collect ---------------------------------------------------------------
     cp = subparsers.add_parser(
         "collect",
+        parents=[_verbose],
         help="Aggregate segment outputs into a (3, 3, Nf, Nt) covariance array.",
     )
     cp.add_argument("--config", required=True, metavar="CONFIG.yaml")
 
     args = parser.parse_args()
+    setup_logging(args.verbose)
 
     dispatch = {
         "submit": cmd_submit,

@@ -6,7 +6,11 @@ import jax.numpy as jnp
 import numpy as np
 import scipy.optimize
 
+from lisa_noise.logging import get_logger
+
 jax.config.update("jax_enable_x64", True)
+
+_logger = get_logger("inference.mle")
 
 Bounds = tuple[np.ndarray, np.ndarray]  # (lb, ub)
 
@@ -47,13 +51,15 @@ def _jax_objective(log_likelihood_fn: Callable) -> Callable:
 
 def find_mle(
     log_likelihood_fn: Callable,
-    x0: np.ndarray,
-    bounds: Bounds,
+    x0: np.ndarray | None = None,
+    bounds: Bounds | None = None,
     tol: float = 1e-8,
     maxiter: int = 2000,
     verbose: bool = False,
     x_ref: np.ndarray | None = None,
     objective: Callable | None = None,
+    rng: np.random.Generator | None = None,
+    from_prior: bool = True,
 ) -> MLEResult:
     """Single-start MLE via L-BFGS-B. Good for warm-starting from a previous segment.
 
@@ -64,8 +70,8 @@ def find_mle(
     ----------
     log_likelihood_fn : Callable
         A function that takes a parameter vector and returns the log-likelihood.
-    x0 : np.ndarray
-        Initial guess for the optimiser.
+    x0 : np.ndarray or None
+        Initial guess for the optimiser. If None, randomly sampled from bounds.
     bounds : Bounds
         Tuple of (lower_bounds, upper_bounds) for the parameters.
     tol : float
@@ -77,11 +83,21 @@ def find_mle(
     x_ref : np.ndarray or None
         Optional reference point. If the result is worse than logL(x_ref),
         the optimiser re-runs from x_ref.
+    rng : np.random.Generator or None
+        Optional random number generator for reproducibility.
+    from_prior : bool
+        If True, ignore x0 and sample randomly from bounds.
     Returns
     ----------
     MLEResult
     """
+    if rng is None:
+        rng = np.random.default_rng()
+
     lb, ub = bounds
+    if from_prior or x0 is None:
+        x0 = rng.uniform(lb, ub)
+
     objective = _jax_objective(log_likelihood_fn)
     sci_bounds = scipy.optimize.Bounds(lb=lb, ub=ub)  # type: ignore[arg-type]
     opts = {"maxiter": maxiter, "gtol": tol, "iprint": 1 if verbose else -1}
@@ -170,8 +186,8 @@ def find_mle_zoom(
 
     for round_idx in range(n_rounds):
         if verbose:
-            print(
-                f"Round {round_idx + 1}/{n_rounds}, with tol = {opts['gtol']:.2e} and {n_this_round} starts"
+            _logger.info(
+                f"Round {round_idx + 1}/{n_rounds}, tol={opts['gtol']:.2e}, {n_this_round} starts"
             )
         results = []
         starts_per_centre = max(1, n_this_round // len(centres))
@@ -194,7 +210,7 @@ def find_mle_zoom(
                 if best is None or r.log_likelihood > best.log_likelihood:
                     best = r
                 if verbose:
-                    print(
+                    _logger.info(
                         f"  Iteration {iteration}: logL={r.log_likelihood:.6f}, best={best.log_likelihood:.6f}"
                     )
         top = sorted(

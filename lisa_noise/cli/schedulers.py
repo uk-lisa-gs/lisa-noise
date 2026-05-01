@@ -20,21 +20,27 @@ def build_condor(
         else (config_dir / output_dir_cfg).resolve()
     )
 
-    # find the python environement path
+    # Resolve executable: use explicit `python /path/to/lisa-noise-pipe` so
+    # Condor doesn't rely on execute-bit or shebang handling on NFS mounts.
     env_path_cfg = str(config["condor"].get("environment_path", "")).strip()
     if env_path_cfg:
         env_path = Path(env_path_cfg).expanduser()
         env_path = (
             env_path if env_path.is_absolute() else (config_dir / env_path).resolve()
         )
-        venv_root = env_path if env_path.name == ".venv" else env_path / ".venv"
-        executable = str(venv_root / "bin" / "lisa-noise-pipe")
+        python_bin = str(env_path / "bin" / "python")
+        pipe_script = str(env_path / "bin" / "lisa-noise-pipe")
+        executable = python_bin
+        script_prefix = pipe_script + " "
     else:
         executable = "lisa-noise-pipe"
+        script_prefix = ""
 
     # set run and collect arguments
-    run_arguments = f"run --config {config_abspath} --segment $(segment_idx)"
-    collect_arguments = f"collect --config {config_abspath}"
+    run_arguments = (
+        f"{script_prefix}run --config {config_abspath} --segment $(segment_idx)"
+    )
+    collect_arguments = f"{script_prefix}collect --config {config_abspath}"
 
     condor_memory = str(config["condor"]["request_memory"])
     condor_cpus = str(config["condor"]["request_cpus"])

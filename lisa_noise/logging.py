@@ -5,6 +5,7 @@ All modules obtain their logger via ``get_logger(name)`` and emit to the
 ``lisa_noise`` hierarchy.  No output is produced unless ``setup_logging`` is
 called (e.g. when ``--verbose`` is passed on the CLI).
 """
+
 import logging
 
 

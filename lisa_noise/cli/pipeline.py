@@ -3,15 +3,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 import numpy as np
+from lisa_noise.config import load_config
+from lisa_noise.inference import Inference, InferenceMetadata
 from lisa_noise.io.read import load_segment
+from lisa_noise.io.write import write_inference_result
 from lisa_noise.likelihood.likelihood import log_likelihood
+from lisa_noise.logging import get_logger
 from lisa_noise.modelled.compute_covariance import TDI2NoiseModel
 from lisa_noise.modelled.knots import build_knots
 from lisa_noise.modelled.mask import build_likelihood_mask
 from lisa_noise.modelled.prior import build_bounds
-from lisa_noise.inference import Inference, InferenceMetadata
-from lisa_noise.io.write import write_inference_result
-from lisa_noise.config import load_config
+
+_logger = get_logger("pipeline")
 
 _PIPELINE_TYPES: dict[str, type[Pipeline]] = {}
 
@@ -95,6 +98,7 @@ class Pipeline:
             import jax
 
             like_fn = jax.jit(like_fn)
+            _logger.info("JAX JIT likelihood compiled")
         self._log_likelihood = like_fn
 
     def initialise(self) -> None:
@@ -109,6 +113,7 @@ class Pipeline:
             import jax.numpy as jnp
 
             self._xp = jnp
+            _logger.info("JAX x64 enabled")
         else:
             self._xp = np
         self.setup_model()
@@ -117,10 +122,11 @@ class Pipeline:
         method = self.config["inference"]["method"]
         options = self.config["inference"].get(method, {})
         self._inference = Inference(method=method, options=options)
+        _logger.info(f"Model setup complete — {len(self._x0)} free parameters")
 
     def run(self) -> Any:
         """Run the configured inference backend."""
-        print(
+        _logger.info(
             f"[segment {self.config['segment_idx']}] Running inference "
             f"({self._inference.method})"
         )
@@ -137,7 +143,7 @@ class Pipeline:
             mask=getattr(self, "_mask", None),
             xp=self._xp,
         )
-        print(f"[segment {self.config['segment_idx']}] Inference complete")
+        _logger.info(f"[segment {self.config['segment_idx']}] Inference complete")
         return self.inference_result
 
     def save(self) -> None:
@@ -151,6 +157,7 @@ class Pipeline:
             output_file = Path(output_file)
         output_file.parent.mkdir(parents=True, exist_ok=True)
         write_inference_result(str(output_file), self._metadata, self.inference_result)
+        _logger.info(f"Results saved → {output_file}")
 
 
 class ModelledPipeline(Pipeline):
@@ -185,6 +192,15 @@ class ModelledPipeline(Pipeline):
         )
 
         tma, oms = knots["tma"], knots["oms"]
+        n_free_tma = int((~tma["ghost_mask"]).sum())
+        n_ghost_tma = int(tma["ghost_mask"].sum())
+        n_free_oms = int((~oms["ghost_mask"]).sum())
+        n_ghost_oms = int(oms["ghost_mask"].sum())
+        _logger.info(
+            f"Knots: {n_free_tma} TMA free + {n_ghost_tma} ghost, "
+            f"{n_free_oms} OMS free + {n_ghost_oms} ghost"
+        )
+
         self._x0 = np.concatenate(
             [
                 tma["log10_value"][~tma["ghost_mask"]],
@@ -200,6 +216,9 @@ class ModelledPipeline(Pipeline):
             min_null_depth_cross=float(mask_cfg.get("min_null_depth_cross", 10.0)),
             cluster_tolerance=int(mask_cfg.get("cluster_tolerance", 10)),
             search_window=int(mask_cfg.get("search_window", 20)),
+        )
+        _logger.info(
+            f"Likelihood mask: {int(self._mask.sum())}/{len(self._freq_sci)} bins active"
         )
         self._knots = knots
         prior_width = float(self.config["prior"]["width_dex"])

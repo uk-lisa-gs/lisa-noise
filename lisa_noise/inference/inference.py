@@ -2,6 +2,9 @@ from __future__ import annotations
 from typing import Any
 import numpy as np
 from lisa_noise.inference.dataclasses import InferenceData
+from lisa_noise.logging import get_logger
+
+_logger = get_logger("inference")
 
 
 class Inference:
@@ -23,14 +26,46 @@ class Inference:
             f"Unknown inference method {self.method!r}. Supported: 'mle', 'sampler'."
         )
 
-    def _run_mle(self, **kwargs: Any) -> InferenceData:
-        """Run MLE optimisation and return ``InferenceData``."""
-        from lisa_noise.inference.mle import find_mle_zoom
+    # Keys specific to find_mle_zoom — stripped when using the single strategy.
+    _ZOOM_KEYS = {"n_rounds", "n_starts", "zoom_factor", "top_k", "polish_tol"}
 
-        result = find_mle_zoom(
-            kwargs["log_likelihood"],
-            kwargs["bounds"],
-            **self.options,
+    def _run_mle(self, **kwargs: Any) -> InferenceData:
+        """Run MLE optimisation and return ``InferenceData``.
+
+        Dispatches to ``find_mle_zoom`` (strategy='zoom', default) or
+        ``find_mle`` (strategy='single') based on ``inference.mle.strategy``
+        in the config.
+        """
+        from lisa_noise.inference.mle import find_mle, find_mle_zoom
+
+        opts = dict(self.options)
+        strategy = opts.pop("strategy", "zoom")
+        n_params = len(kwargs["bounds"][0])
+
+        if strategy == "single":
+            # Fast single-start from the parametric seed.
+            single_opts = {k: v for k, v in opts.items() if k not in self._ZOOM_KEYS}
+            _logger.info(
+                f"Running MLE (find_mle, single-start) — {n_params} free parameters"
+            )
+            result = find_mle(
+                kwargs["log_likelihood"],
+                kwargs["x0"],
+                kwargs["bounds"],
+                **single_opts,
+            )
+        else:
+            # Multi-round zooming search (default).
+            _logger.info(f"Running MLE (find_mle_zoom) — {n_params} free parameters")
+            result = find_mle_zoom(
+                kwargs["log_likelihood"],
+                kwargs["bounds"],
+                **opts,
+            )
+
+        _logger.info(
+            f"MLE complete: converged={result.converged}, "
+            f"nit={result.nit}, logL={result.log_likelihood:.4f}"
         )
         return InferenceData(
             method="mle",
