@@ -1,7 +1,9 @@
 general:
   n_segments: 110
-  input_file: "/data/altair/lisa/mojito_data/processed_segments/processed_noise_segments_full.h5"
-  output_directory: "/data/altair/lisa/mojito_data/results_from_pipeline"
+  #input_file: "/data/altair/lisa/mojito_data/processed_segments/processed_noise_segments_full.h5"
+  input_file: "/data/altair/lisa/mojito_data/processed_segments/processed_full_data_segments_full.h5"
+  # output_directory: "/data/altair/lisa/mojito_data/results_from_pipeline"
+  output_directory: "/data/altair/lisa/mojito_data/results_from_pipeline_full_data/"
   overwrite: False     # if true, delete any existing backend and restart                                                                                                    
   model: "modelled"
   use_jax: true
