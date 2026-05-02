@@ -9,9 +9,16 @@ compares it against:
 
 Usage
 -----
+    # Explicit paths:
     lisa-noise-verify \
         --result  /data/altair/lisa/mojito_data/results_from_pipeline/segment_0.h5 \
         --data    /data/altair/lisa/mojito_data/processed_segments/processed_noise_segments_full.h5 \
+        [--output  segment_0_verify.png]
+
+    # Via pipeline config (pulls output_directory and input_file automatically):
+    lisa-noise-verify \
+        --config  modelled_config.yaml \
+        --segment 0 \
         [--output  segment_0_verify.png]
 """
 
@@ -23,6 +30,7 @@ import matplotlib.pyplot as plt
 
 from MojitoProcessor.io.read import load_processed
 from lisa_noise.modelled.compute_covariance import build_covariance_from_knots
+from lisa_noise.config.config import load_config
 
 # XYZ → AET rotation matrix
 _U_AET = np.array(
@@ -53,14 +61,20 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
+        "--config",
+        default=None,
+        metavar="CONFIG.yaml",
+        help="Pipeline config YAML. Populates --result (output_directory) and --data (input_file) when not given explicitly.",
+    )
+    parser.add_argument(
         "--result",
-        required=True,
+        default=None,
         metavar="DIR_OR_FILE",
         help="Results directory (requires --segment) or path to a single segment HDF5.",
     )
     parser.add_argument(
         "--data",
-        required=True,
+        default=None,
         metavar="PROCESSED.h5",
         help="Processed segment data HDF5 (MojitoProcessor output).",
     )
@@ -86,9 +100,23 @@ def main():
     )
     args = parser.parse_args()
 
-    # Resolve result file path
     from pathlib import Path
 
+    # Populate --result and --data from the config when not given explicitly.
+    if args.config is not None:
+        cfg = load_config(args.config)
+        general = cfg["general"]
+        if args.result is None:
+            args.result = general["output_directory"]
+        if args.data is None:
+            args.data = general["input_file"]
+
+    if args.result is None:
+        parser.error("--result is required (or supply --config to derive it).")
+    if args.data is None:
+        parser.error("--data is required (or supply --config to derive it).")
+
+    # Resolve result file path
     result_path = Path(args.result)
     if result_path.is_dir():
         if args.segment is None:
