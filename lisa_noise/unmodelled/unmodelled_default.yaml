@@ -1,0 +1,28 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Defaults for the unmodelled pipeline. Fields absent from your override file
+# fall back to these values.
+#
+# The unmodelled model fits the six independent components of the XYZ
+# covariance directly (three auto-PSDs, three cross-spectra), each as a cubic
+# spline plus inverted Lorentzians pinned at the TDI nulls. No detector geometry
+# is propagated; geometry is used only to locate the nulls.
+# ─────────────────────────────────────────────────────────────────────────────
+
+unmodelled:
+  # ── Science band ──────────────────────────────────────────────────────────────
+  science_band:
+    f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood
+    f_max: 1.0e-1   # Hz  — upper edge
+
+  # ── Spline knot placement ─────────────────────────────────────────────────────
+  knots:
+    n_knots: 12              # free knots per component (log-spaced across the band)
+    init_log10_value: -40.0  # flat initial log10 magnitude for the auto-PSD knots
+
+  # ── Inverted Lorentzians (fixed at the TDI nulls) ─────────────────────────────
+  lorentzians:
+    harmonics: 6          # pin a Lorentzian at each null k / 2L for k = 1 .. harmonics
+    q: 20.0               # quality factor — sets the dip width in log-frequency
+    window_decades: 0.15  # half-width (decades) of the region each dip is applied over
+    smoothing_window: 5   # Savitzky-Golay window applied to each PSD (null to disable)
+    smoothing_poly: 2     # Savitzky-Golay polynomial order

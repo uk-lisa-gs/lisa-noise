@@ -13,6 +13,7 @@ _PACKAGE_DEFAULTS = [
     _CONFIG_DIR / "defaults.yaml",
     _CONFIG_DIR / "mojito_processor_defaults.yaml",
     _CONFIG_DIR.parent / "modelled" / "modelled_default.yaml",
+    _CONFIG_DIR.parent / "unmodelled" / "unmodelled_default.yaml",
 ]
 
 
