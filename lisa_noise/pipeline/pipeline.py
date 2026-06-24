@@ -326,14 +326,90 @@ class ModelledPipeline(Pipeline):
 class UnmodelledPipeline(Pipeline):
     """Unmodelled noise pipeline for a single data segment.
 
-    Fits splines directly in XYZ space with inverted Lorentzians at the TDI
-    turning points.
-
-    Not yet implemented.
+    Fits splines directly in XYZ space with inverted Lorentzians pinned at the
+    TDI turning points — no detector geometry is propagated. Each of the six
+    independent covariance components (three auto-PSDs, three cross-spectra) is
+    its own spline; only the spline knot values are free.
     """
 
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
-        raise NotImplementedError("UnmodelledPipeline is not yet implemented.")
+        """Build the per-component XYZ knots and the spline+Lorentzian model."""
+        from lisa_noise.modelled.compute_covariance import _interpolate_ltts
+        from lisa_noise.unmodelled.compute_covariance import UnmodelledNoiseModel
+        from lisa_noise.unmodelled.knots import COMPONENTS, build_xyz_knots
+
+        if self.config["general"].get("use_jax", False):
+            raise NotImplementedError(
+                "The unmodelled model uses scipy and does not support use_jax."
+            )
+
+        model_cfg = self.config["unmodelled"]
+        science_band = self._science_band()
+        knots_cfg = model_cfg.get("knots", {})
+        lor_cfg = model_cfg.get("lorentzians", {})
+
+        # Geometry is used only to locate the TDI nulls (k / 2L) and to record
+        # the LTTs in the output file — not to predict the covariance.
+        ltts = _interpolate_ltts(segment.ltts, float(segment.t0))[0]  # (6,)
+
+        knots = build_xyz_knots(
+            ltts,
+            science_band=science_band,
+            n_knots=int(knots_cfg.get("n_knots", 12)),
+            init_log10_value=float(knots_cfg.get("init_log10_value", -40.0)),
+            harmonics=int(lor_cfg.get("harmonics", 6)),
+            q=float(lor_cfg.get("q", 20.0)),
+            window_decades=float(lor_cfg.get("window_decades", 0.15)),
+        )
+
+        smoothing_window = lor_cfg.get("smoothing_window", 5)
+        smoothing_poly = int(lor_cfg.get("smoothing_poly", 2))
+        model = UnmodelledNoiseModel(
+            segment.freq,
+            knots,
+            smoothing_window=smoothing_window,
+            smoothing_poly=smoothing_poly,
+        )
+
+        # Free parameters: the non-ghost knot values of every component, in
+        # COMPONENTS order. The ghost knots and all Lorentzians stay fixed.
+        free = ~knots["ghost_mask"]
+        half_width = float(self.config["prior"]["width_dex"]) / 2.0
+        x0_parts, param_names = [], []
+        for comp in COMPONENTS:
+            free_vals = knots["components"][comp]["log10_value"][free]
+            x0_parts.append(free_vals)
+            param_names += [f"{comp}_{i}" for i in range(len(free_vals))]
+        x0 = np.concatenate(x0_parts)
+        bounds = (x0 - half_width, x0 + half_width)
+
+        return SetupData(
+            model_name="unmodelled",
+            science_band=science_band,
+            model_callable=model,
+            x0=x0,
+            bounds=bounds,
+            param_names=param_names,
+            mask=None,
+            t0=float(segment.t0),
+            ltts=np.asarray(ltts),
+            output_extras={
+                "knot_log_freq": np.asarray(knots["knot_log_freq"]).tolist(),
+                "ghost_mask": np.asarray(knots["ghost_mask"]).astype(int).tolist(),
+                "lorentz_flat": np.asarray(knots["lorentz_flat"]).tolist(),
+                "n_lorentz": int(knots["n_lorentz"]),
+                "smoothing": {"window": smoothing_window, "poly": smoothing_poly},
+                "components": {
+                    comp: {
+                        "log10_value": np.asarray(
+                            knots["components"][comp]["log10_value"]
+                        ).tolist(),
+                        "sign": float(knots["components"][comp]["sign"]),
+                    }
+                    for comp in COMPONENTS
+                },
+            },
+        )
 
 
 _PIPELINE_TYPES["modelled"] = ModelledPipeline

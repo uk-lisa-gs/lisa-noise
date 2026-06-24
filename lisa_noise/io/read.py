@@ -198,9 +198,9 @@ def get_XYZ_cov(path: str, frequency: np.ndarray, time: float) -> np.ndarray:
 
         return covariance_from_result(result, frequency)
     if result.model_name == "unmodelled":
-        raise NotImplementedError(
-            "Covariance reconstruction for unmodelled noise not yet implemented."
-        )
+        from lisa_noise.unmodelled.compute_covariance import covariance_from_result
+
+        return covariance_from_result(result, frequency)
     raise NotImplementedError(
         f"No covariance reconstructor for model {result.model_name!r}."
     )
