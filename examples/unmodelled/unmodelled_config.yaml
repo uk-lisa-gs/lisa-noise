@@ -1,0 +1,34 @@
+general:
+  n_segments: "all"
+  input_file: "/path/to/processed_noise_segments.h5"
+  output_directory: "/path/to/output_directory/"
+  model: "unmodelled"
+  use_jax: false   # the unmodelled model uses scipy; jax is not supported
+
+# ── Prior ─────────────────────────────────────────────────────────────────────
+prior:
+  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
+
+# ── Inference ─────────────────────────────────────────────────────────────────
+inference:
+  method: "mle"  # "mle" or "mcmc"
+
+# ── Unmodelled XYZ model ──────────────────────────────────────────────────────
+# Fits the six independent components of the XYZ covariance directly (three
+# auto-PSDs, three cross-spectra) as cubic splines plus inverted Lorentzians
+# pinned at the TDI nulls. No detector geometry is propagated.
+unmodelled:
+  science_band:
+    f_min: 1.0e-4
+    f_max: 1.0e-1
+
+  knots:
+    n_knots: 12
+    init_log10_value: -40.0
+
+  lorentzians:
+    harmonics: 6
+    q: 20.0
+    window_decades: 0.15
+    smoothing_window: 5
+    smoothing_poly: 2
