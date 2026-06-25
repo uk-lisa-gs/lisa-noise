@@ -6,108 +6,117 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from lisa_noise.spline import knots as place_knots
 from lisa_noise.spline import spline_plus_inverse_lorentzian
-from lisa_noise.unmodelled.knots import COMPONENT_INDEX, COMPONENTS
 
 if TYPE_CHECKING:
     from lisa_noise.types import PipelineResult
 
-_LN10 = math.log(10.0)
+# Component name → (row, col) in the 3x3 Hermitian XYZ covariance.
+COMPONENTS = ("xx", "yy", "zz", "xy", "yz", "xz")
+COMPONENT_INDEX = {
+    "xx": (0, 0),
+    "yy": (1, 1),
+    "zz": (2, 2),
+    "xy": (0, 1),
+    "yz": (1, 2),
+    "xz": (0, 2),
+}
+_AUTO = {"xx", "yy", "zz"}
 
 
 class UnmodelledNoiseModel:
-    """Spline + fixed-Lorentzian model of the XYZ noise covariance.
+    """Spline + inverted-Lorentzian model of the XYZ noise covariance.
 
-    Each of the six independent covariance components is a
-    :func:`~lisa_noise.spline.spline_plus_inverse_lorentzian`: a cubic spline in
-    log10-frequency plus inverted Lorentzians pinned at the TDI nulls. The
-    Lorentzian parameters are fixed (see
-    :func:`~lisa_noise.unmodelled.knots.build_xyz_knots`); only the spline knot
-    values are free.
+    Each of the six independent covariance components (three auto-PSDs, three
+    cross-spectra) is a :func:`~lisa_noise.spline.spline_plus_inverse_lorentzian`
+    in real frequency: a cubic spline (knots placed by
+    :func:`~lisa_noise.spline.knots`) plus ``n_lorentz`` inverted Lorentzians.
+    Every parameter is fitted — the ``n_knots + n_ghosts`` knot values (in
+    natural-log magnitude) and, per null, ``[f0, Q, x_low, x_high]``. Priors are
+    supplied by the pipeline; this class only evaluates.
 
-    Mirrors the call structure of
-    :class:`~lisa_noise.modelled.compute_covariance.TDI2NoiseModel`: the model
-    is bound to a fixed frequency grid, and ``__call__(freq_array, params)``
-    ignores ``freq_array`` and returns the ``(Nf, 3, 3)`` covariance.
+    Bound to a fixed frequency grid, so ``__call__(freq_array, params)`` ignores
+    ``freq_array`` and returns the ``(Nf, 3, 3)`` covariance.
 
     Parameters
     ----------
     freq : (Nf,) array
-        Frequency grid in Hz.
-    knots : dict
-        Output of :func:`~lisa_noise.unmodelled.knots.build_xyz_knots`.
-    smoothing_window : int or None, optional
-        Savitzky-Golay window applied to each evaluated PSD. Default 5.
-    smoothing_poly : int, optional
-        Savitzky-Golay polynomial order. Default 2.
+        Frequency grid in Hz (the data band).
+    minimum, maximum : float
+        Knot span in Hz passed to :func:`~lisa_noise.spline.knots`.
+    n_knots, n_ghosts : int
+        Number of in-band knots and ghost knots; all are fitted.
+    n_lorentz : int
+        Number of inverted Lorentzians per component.
+    alpha, smoothing_window, smoothing_poly
+        Passed through to :func:`~lisa_noise.spline.spline_plus_inverse_lorentzian`.
     """
 
     def __init__(
         self,
         freq: np.ndarray,
-        knots: dict,
+        minimum: float,
+        maximum: float,
+        n_knots: int = 10,
+        n_ghosts: int = 6,
+        n_lorentz: int = 3,
+        alpha: float = 0.7,
         smoothing_window: int | None = 5,
         smoothing_poly: int = 2,
     ) -> None:
-        self._log_freq = np.log10(np.asarray(freq))
-        self._knot_log_freq = np.asarray(knots["knot_log_freq"])
-        self._ghost_mask = np.asarray(knots["ghost_mask"]).astype(bool)
-        self._components = knots["components"]
-        self._lorentz_flat = np.asarray(knots["lorentz_flat"])
-        self._n_lorentz = int(knots["n_lorentz"])
+        self._freq = np.asarray(freq)
+        self._knot_freq = place_knots(
+            minimum, maximum, int(n_knots), ghost_knots=int(n_ghosts)
+        )
+        self.n_knot_total = len(self._knot_freq)  # in-band knots + ghosts
+        self.n_lorentz = int(n_lorentz)
+        self._alpha = float(alpha)
         self._smoothing_window = smoothing_window
         self._smoothing_poly = smoothing_poly
+        # Auto-PSDs are positive; cross-spectra are modelled real and negative.
+        self.component_signs = np.array(
+            [1.0 if c in _AUTO else -1.0 for c in COMPONENTS]
+        )
 
     @property
-    def n_free(self) -> int:
-        """Number of free (non-ghost) knots per component."""
-        return int((~self._ghost_mask).sum())
+    def n_per_component(self) -> int:
+        """Free parameters per component: knot values plus 4 per null."""
+        return self.n_knot_total + 4 * self.n_lorentz
 
     def __call__(self, freq_array: Any, params: Any) -> np.ndarray:
         """Evaluate the XYZ covariance for a free-parameter vector.
 
-        Parameters
-        ----------
-        freq_array : ignored
-            Accepted for interface compatibility; the grid is fixed at
-            construction.
-        params : (6 * n_free,) array
-            Free knot values (log10 magnitude) concatenated in
-            :data:`~lisa_noise.unmodelled.knots.COMPONENTS` order.
-
-        Returns
-        -------
-        (Nf, 3, 3) complex array
-            Real Hermitian covariance: auto-PSDs on the diagonal, signed
-            cross-spectra off-diagonal (imaginary part zero).
+        ``params`` is, per component in :data:`COMPONENTS` order, the
+        ``n_knot_total`` natural-log magnitude knot values followed by
+        ``[f0, Q, x_low, x_high]`` for each null. Returns the ``(Nf, 3, 3)``
+        real Hermitian covariance.
         """
         params = np.asarray(params, dtype=float)
-        free = ~self._ghost_mask
-        n_free = int(free.sum())
-        cov = np.zeros((len(self._log_freq), 3, 3), dtype=complex)
+        per = self.n_per_component
+        cov = np.zeros((len(self._freq), 3, 3), dtype=complex)
 
         for c, comp in enumerate(COMPONENTS):
-            spec = self._components[comp]
-            log10_value = np.array(spec["log10_value"], dtype=float)
-            log10_value[free] = params[c * n_free : (c + 1) * n_free]
+            block = params[c * per : (c + 1) * per]
+            knot_vals = block[: self.n_knot_total]  # natural-log magnitude
+            lorentz_flat = block[self.n_knot_total :]  # [f0, Q, x_low, x_high]*n
 
-            # spline_plus_inverse_lorentzian works in natural log when log=True;
-            # feed it ln-magnitude knot values and the fixed Lorentzian params.
-            data = np.concatenate([log10_value * _LN10, self._lorentz_flat])
-            min_val = 10.0 ** float(np.min(log10_value)) * 1e-2
+            data = np.concatenate([knot_vals, lorentz_flat])
+            min_val = math.exp(float(knot_vals.min())) * 1e-2
             magnitude = np.exp(
                 spline_plus_inverse_lorentzian(
-                    self._log_freq,
+                    self._freq,
                     data,
-                    self._knot_log_freq,
-                    self._n_lorentz,
+                    self._knot_freq,
+                    self.n_lorentz,
                     min_val=min_val,
                     smoothing_window=self._smoothing_window,
                     smoothing_poly=self._smoothing_poly,
+                    alpha=self._alpha,
                     log=True,
                 )
             )
-            value = spec["sign"] * magnitude
+            value = self.component_signs[c] * magnitude
             i, j = COMPONENT_INDEX[comp]
             cov[:, i, j] = value
             if i != j:
@@ -118,34 +127,18 @@ class UnmodelledNoiseModel:
 def model_from_result(
     result: "PipelineResult", frequency: np.ndarray
 ) -> UnmodelledNoiseModel:
-    """Rebuild the :class:`UnmodelledNoiseModel` from a stored unmodelled result.
-
-    Reconstructs the knot grid, per-component signs/ghost values, and fixed
-    Lorentzians from ``result.extras``. The returned model can be evaluated on
-    any parameter vector ordered as ``result.param_names``.
-    """
-    frequency = np.asarray(frequency)
-    extras = result.extras
-    comp_data = extras["components"]
-    knots = {
-        "knot_log_freq": np.asarray(extras["knot_log_freq"]),
-        "ghost_mask": np.asarray(extras["ghost_mask"]).astype(bool),
-        "lorentz_flat": np.asarray(extras["lorentz_flat"]),
-        "n_lorentz": int(extras["n_lorentz"]),
-        "components": {
-            comp: {
-                "log10_value": np.asarray(comp_data[comp]["log10_value"]),
-                "sign": float(comp_data[comp]["sign"]),
-            }
-            for comp in COMPONENTS
-        },
-    }
-    smoothing = extras.get("smoothing", {})
+    """Rebuild the :class:`UnmodelledNoiseModel` from a stored unmodelled result."""
+    cfg = result.extras["model"]
     return UnmodelledNoiseModel(
-        frequency,
-        knots,
-        smoothing_window=smoothing.get("window", 5),
-        smoothing_poly=int(smoothing.get("poly", 2)),
+        np.asarray(frequency),
+        float(cfg["minimum"]),
+        float(cfg["maximum"]),
+        n_knots=int(cfg["n_knots"]),
+        n_ghosts=int(cfg["n_ghosts"]),
+        n_lorentz=int(cfg["n_lorentz"]),
+        alpha=float(cfg["alpha"]),
+        smoothing_window=cfg["smoothing_window"],
+        smoothing_poly=int(cfg["smoothing_poly"]),
     )
 
 

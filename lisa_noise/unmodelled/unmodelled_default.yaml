@@ -4,8 +4,8 @@
 #
 # The unmodelled model fits the six independent components of the XYZ
 # covariance directly (three auto-PSDs, three cross-spectra), each as a cubic
-# spline plus inverted Lorentzians pinned at the TDI nulls. No detector geometry
-# is propagated; geometry is used only to locate the nulls.
+# spline plus inverted Lorentzians. Every parameter is sampled under a uniform
+# prior; no detector geometry is propagated.
 # ─────────────────────────────────────────────────────────────────────────────
 
 unmodelled:
@@ -14,15 +14,27 @@ unmodelled:
     f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood
     f_max: 1.0e-1   # Hz  — upper edge
 
-  # ── Spline knot placement ─────────────────────────────────────────────────────
+  # ── Spline knots ──────────────────────────────────────────────────────────────
   knots:
-    n_knots: 12              # free knots per component (log-spaced across the band)
-    init_log10_value: -40.0  # flat initial log10 magnitude for the auto-PSD knots
+    n_knots: 10          # in-band knots per component
+    n_ghosts: 6          # ghost knots (placed outside [minimum, maximum])
+    minimum: 5.0e-5      # Hz — lower edge of the knot span
+    maximum: 1.0e-1      # Hz — upper edge of the knot span
+    # Uniform prior on every knot value, in natural-log magnitude:
+    # uniform(log(prior_min), log(prior_max)).
+    prior_min: 1.0e-20
+    prior_max: 1.0e-5
 
-  # ── Inverted Lorentzians (fixed at the TDI nulls) ─────────────────────────────
+  # ── Inverted Lorentzians ──────────────────────────────────────────────────────
+  # All four params per null (f0, Q, x_low, x_high) are sampled. `param_map` gives
+  # the uniform prior range for each, in that order, one entry per null. The number
+  # of nulls is len(param_map).
   lorentzians:
-    harmonics: 6          # pin a Lorentzian at each null k / 2L for k = 1 .. harmonics
-    q: 20.0               # quality factor — sets the dip width in log-frequency
-    window_decades: 0.15  # half-width (decades) of the region each dip is applied over
+    alpha: 0.7            # sine-squared taper fraction for the window edges
     smoothing_window: 5   # Savitzky-Golay window applied to each PSD (null to disable)
     smoothing_poly: 2     # Savitzky-Golay polynomial order
+    param_map:
+      # [ [f0_lo, f0_hi], [Q_lo, Q_hi], [x_low_lo, x_low_hi], [x_high_lo, x_high_hi] ]
+      - [[2.0e-2, 4.0e-2], [0.1, 5.0], [1.0e-2, 3.0e-2], [3.0e-2, 5.0e-2]]
+      - [[5.0e-2, 7.0e-2], [0.1, 5.0], [4.0e-2, 6.0e-2], [6.0e-2, 8.0e-2]]
+      - [[8.0e-2, 1.0e-1], [0.1, 5.0], [7.0e-2, 9.0e-2], [9.0e-2, 1.0e-1]]
