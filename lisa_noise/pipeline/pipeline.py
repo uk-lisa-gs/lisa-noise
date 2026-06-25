@@ -408,19 +408,23 @@ class UnmodelledPipeline(Pipeline):
     ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], list[str]]:
         """Assemble x0, box bounds, and names directly from the config priors.
 
-        The same priors apply to all six components (in COMPONENTS order): every
-        knot value is uniform in natural-log magnitude over
-        ``[log(min), log(max)]``; each null's five Lorentzian params take their
-        ``[min, max]`` ranges from the per-null blocks in ``lor_prior``, in the
-        ``[f0, Q, x_low, x_high, amplitude]`` data order. ``x0`` is the prior
-        midpoint (the optimiser/sampler draws from the box).
+        The same priors apply to all six components (in COMPONENTS order): the
+        knot prior ``knot_asd_amp: [min, max]`` is given as ASD, while the knots
+        themselves model the PSD (= ASD²), so every knot value is uniform in
+        natural-log PSD magnitude over ``[2·log(min), 2·log(max)]``. Each null's
+        five Lorentzian params take their ``[min, max]`` ranges from the per-null
+        blocks in ``lor_prior``, in the ``[f0, Q, x_low, x_high, amplitude]``
+        data order. ``x0`` is the prior midpoint (the sampler draws from the box).
         """
         import math
 
         from lisa_noise.unmodelled.compute_covariance import COMPONENTS
 
-        knot_lo = math.log(float(knots_cfg["prior"]["min"]))
-        knot_hi = math.log(float(knots_cfg["prior"]["max"]))
+        # knot_asd_amp is an ASD [min, max]; knots model the PSD, so the
+        # natural-log PSD-magnitude bounds are 2·log(ASD).
+        asd_lo, asd_hi = knots_cfg["prior"]["knot_asd_amp"]
+        knot_lo = 2.0 * math.log(float(asd_lo))
+        knot_hi = 2.0 * math.log(float(asd_hi))
 
         x0, lower, upper, names = [], [], [], []
 

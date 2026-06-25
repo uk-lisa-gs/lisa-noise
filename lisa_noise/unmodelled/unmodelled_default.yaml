@@ -20,11 +20,11 @@ unmodelled:
     n_ghosts: 6          # ghost knots (placed outside [minimum, maximum])
     minimum: 5.0e-5      # Hz — lower edge of the knot span
     maximum: 1.0e-1      # Hz — upper edge of the knot span
-    # Uniform prior on every knot value, in natural-log magnitude:
-    # uniform(log(min), log(max)).
+    # Knot prior given as ASD [min, max]. The knots model the PSD (= ASD^2), so
+    # each knot is uniform in natural-log PSD magnitude over
+    # uniform(2*log(min), 2*log(max)) — i.e. PSD in [min^2, max^2].
     prior:
-      min: 1.0e-20
-      max: 1.0e-5
+      knot_asd_amp: [1.0e-20, 1.0e-5]   # ASD -> PSD in [1e-40, 1e-10]
 
   # ── Inverted Lorentzians ──────────────────────────────────────────────────────
   lorentzians:
