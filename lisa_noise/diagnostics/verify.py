@@ -3,10 +3,29 @@ from dataclasses import dataclass
 import numpy as np
 
 from lisa_noise.io.read import read_inference_result
-from lisa_noise.modelled.compute_covariance import (
-    covariance_from_result,
-    model_from_result,
-)
+
+
+def _reconstruction_fns(model_name: str):
+    """Return ``(model_from_result, covariance_from_result)`` for the result's model.
+
+    Each model package exposes the same two reconstructors with identical
+    signatures; pick the pair matching the stored ``model_name``.
+    """
+    if model_name == "unmodelled":
+        from lisa_noise.unmodelled.compute_covariance import (
+            covariance_from_result,
+            model_from_result,
+        )
+    elif model_name == "modelled":
+        from lisa_noise.modelled.compute_covariance import (
+            covariance_from_result,
+            model_from_result,
+        )
+    else:
+        raise NotImplementedError(
+            f"No covariance reconstructor for model {model_name!r}."
+        )
+    return model_from_result, covariance_from_result
 
 
 @dataclass
@@ -75,6 +94,7 @@ def _posterior_band(
         samples = samples[idx]
 
     # One model build, reused across every sampled parameter vector.
+    model_from_result, _ = _reconstruction_fns(result.model_name)
     model = model_from_result(result, freq_sci)
     diag_xyz = np.empty((samples.shape[0], len(freq_sci), 3))
     diag_aet = np.empty_like(diag_xyz)
@@ -146,6 +166,7 @@ def verify_segment(
     periodogram_aet = np.abs(data_xyz @ U_AET.T) ** 2 * psd_fac
 
     # Best-fit (MAP) model covariance (rebuilds knots + LTT geometry internally).
+    _, covariance_from_result = _reconstruction_fns(result.model_name)
     C_mle = np.asarray(covariance_from_result(result, freq_sci))
     C_aet = U_AET @ C_mle @ U_AET.T
 
