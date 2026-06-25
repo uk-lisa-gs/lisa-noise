@@ -57,7 +57,13 @@ def main() -> None:
     parser.add_argument(
         "--output",
         metavar="PLOT.png",
-        help="Save the figure here instead of showing it interactively.",
+        help="Path for the saved figure. Defaults to "
+        "'<result_dir>/segment_<N>_verification.png'.",
+    )
+    parser.add_argument(
+        "--show",
+        action="store_true",
+        help="Also display the figure interactively after saving.",
     )
     args = parser.parse_args()
 
@@ -69,10 +75,12 @@ def main() -> None:
     print(f"Science bins: {len(v.freq)}")
 
     fig = plot_verification(v)
-    if args.output:
-        fig.savefig(args.output, dpi=150, bbox_inches="tight")
-        print(f"Saved → {args.output}")
-    else:
+    output = args.output or str(
+        Path(result_file).parent / f"segment_{v.segment_idx}_verification.png"
+    )
+    fig.savefig(output, dpi=150, bbox_inches="tight")
+    print(f"Saved → {output}")
+    if args.show:
         import matplotlib.pyplot as plt
 
         plt.show()
