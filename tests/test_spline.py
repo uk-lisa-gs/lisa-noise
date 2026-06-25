@@ -92,7 +92,7 @@ def test_spline_plus_inverse_lorentzian_with_lorentz():
     f = np.linspace(1, 10, 100)
     k = np.linspace(1, 10, 5)
     spline_data = k**2
-    lorentz_params = [5.0, 10.0, 4.0, 6.0]
+    lorentz_params = [5.0, 10.0, 4.0, 6.0, 1.0]  # f0, Q, x_low, x_high, amplitude
     data = np.concatenate([spline_data, lorentz_params])
 
     res = spline_plus_inverse_lorentzian(

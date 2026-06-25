@@ -31,18 +31,23 @@ unmodelled:
     alpha: 0.7            # sine-squared taper fraction for the window edges
     smoothing_window: 5   # Savitzky-Golay window applied to each PSD (null to disable)
     smoothing_poly: 2     # Savitzky-Golay polynomial order
-    # All four params per null are sampled under a uniform [min, max] prior.
-    # One block per null; the number of nulls is the length of this list.
+    # All five params per null are sampled under a uniform [min, max] prior.
+    # `amplitude` is the fractional notch depth: the dip reaches
+    # amplitude * (baseline - min_val) at the resonance, so [0, 1] keeps the
+    # PSD positive. One block per null; the number of nulls is the list length.
     prior:
-      - f0:     [2.0e-2, 4.0e-2]
-        q:      [0.1, 5.0]
-        x_low:  [1.0e-2, 3.0e-2]
-        x_high: [3.0e-2, 5.0e-2]
-      - f0:     [5.0e-2, 7.0e-2]
-        q:      [0.1, 5.0]
-        x_low:  [4.0e-2, 6.0e-2]
-        x_high: [6.0e-2, 8.0e-2]
-      - f0:     [8.0e-2, 1.0e-1]
-        q:      [0.1, 5.0]
-        x_low:  [7.0e-2, 9.0e-2]
-        x_high: [9.0e-2, 1.0e-1]
+      - f0:        [2.0e-2, 4.0e-2]
+        q:         [0.1, 5.0]
+        x_low:     [1.0e-2, 3.0e-2]
+        x_high:    [3.0e-2, 5.0e-2]
+        amplitude: [0.0, 1.0]
+      - f0:        [5.0e-2, 7.0e-2]
+        q:         [0.1, 5.0]
+        x_low:     [4.0e-2, 6.0e-2]
+        x_high:    [6.0e-2, 8.0e-2]
+        amplitude: [0.0, 1.0]
+      - f0:        [8.0e-2, 1.0e-1]
+        q:         [0.1, 5.0]
+        x_low:     [7.0e-2, 9.0e-2]
+        x_high:    [9.0e-2, 1.0e-1]
+        amplitude: [0.0, 1.0]

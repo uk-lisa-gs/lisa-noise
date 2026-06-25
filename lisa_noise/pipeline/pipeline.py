@@ -335,24 +335,28 @@ class UnmodelledPipeline(Pipeline):
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
         """Build the spline+Lorentzian XYZ model and its free-parameter vector."""
         from lisa_noise.modelled.compute_covariance import _interpolate_ltts
-        from lisa_noise.unmodelled.compute_covariance import UnmodelledNoiseModel
 
-        if self.config["general"].get("use_jax", False):
-            raise NotImplementedError(
-                "The unmodelled model uses scipy and does not support use_jax."
+        use_jax = self.config["general"].get("use_jax", False)
+        if use_jax:
+            from lisa_noise.unmodelled.compute_covariance_jax import (
+                UnmodelledNoiseModelJax as NoiseModel,
+            )
+        else:
+            from lisa_noise.unmodelled.compute_covariance import (
+                UnmodelledNoiseModel as NoiseModel,
             )
 
         model_cfg = self.config["unmodelled"]
         science_band = self._science_band()
         knots_cfg = model_cfg["knots"]
         lor_cfg = model_cfg["lorentzians"]
-        lor_prior = lor_cfg["prior"]  # one {f0, q, x_low, x_high} block per null
+        lor_prior = lor_cfg["prior"]  # one {f0,q,x_low,x_high,amplitude} block per null
 
         # Geometry isn't used by the model; the LTTs are recorded only for the
         # output file's (model-agnostic) geometry block and segment selection.
         ltts = _interpolate_ltts(segment.ltts, float(segment.t0))[0]  # (6,)
 
-        model = UnmodelledNoiseModel(
+        model = NoiseModel(
             segment.freq,
             float(knots_cfg["minimum"]),
             float(knots_cfg["maximum"]),
@@ -391,7 +395,13 @@ class UnmodelledPipeline(Pipeline):
         )
 
     # Lorentzian prior dict keys (data order) → parameter-name labels.
-    _LOR_PRIOR = (("f0", "f0"), ("q", "q"), ("x_low", "xlow"), ("x_high", "xhigh"))
+    _LOR_PRIOR = (
+        ("f0", "f0"),
+        ("q", "q"),
+        ("x_low", "xlow"),
+        ("x_high", "xhigh"),
+        ("amplitude", "amp"),
+    )
 
     def _build_parameters(
         self, model: Any, knots_cfg: dict, lor_prior: list
@@ -400,10 +410,10 @@ class UnmodelledPipeline(Pipeline):
 
         The same priors apply to all six components (in COMPONENTS order): every
         knot value is uniform in natural-log magnitude over
-        ``[log(min), log(max)]``; each null's four Lorentzian params take their
+        ``[log(min), log(max)]``; each null's five Lorentzian params take their
         ``[min, max]`` ranges from the per-null blocks in ``lor_prior``, in the
-        ``[f0, Q, x_low, x_high]`` data order. ``x0`` is the prior midpoint (the
-        optimiser/sampler draws from the box).
+        ``[f0, Q, x_low, x_high, amplitude]`` data order. ``x0`` is the prior
+        midpoint (the optimiser/sampler draws from the box).
         """
         import math
 

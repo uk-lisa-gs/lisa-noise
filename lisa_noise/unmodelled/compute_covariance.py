@@ -33,8 +33,9 @@ class UnmodelledNoiseModel:
     in real frequency: a cubic spline (knots placed by
     :func:`~lisa_noise.spline.knots`) plus ``n_lorentz`` inverted Lorentzians.
     Every parameter is fitted — the ``n_knots + n_ghosts`` knot values (in
-    natural-log magnitude) and, per null, ``[f0, Q, x_low, x_high]``. Priors are
-    supplied by the pipeline; this class only evaluates.
+    natural-log magnitude) and, per null,
+    ``[f0, Q, x_low, x_high, amplitude]``. Priors are supplied by the pipeline;
+    this class only evaluates.
 
     Bound to a fixed frequency grid, so ``__call__(freq_array, params)`` ignores
     ``freq_array`` and returns the ``(Nf, 3, 3)`` covariance.
@@ -81,15 +82,15 @@ class UnmodelledNoiseModel:
 
     @property
     def n_per_component(self) -> int:
-        """Free parameters per component: knot values plus 4 per null."""
-        return self.n_knot_total + 4 * self.n_lorentz
+        """Free parameters per component: knot values plus 5 per null."""
+        return self.n_knot_total + 5 * self.n_lorentz
 
     def __call__(self, freq_array: Any, params: Any) -> np.ndarray:
         """Evaluate the XYZ covariance for a free-parameter vector.
 
         ``params`` is, per component in :data:`COMPONENTS` order, the
         ``n_knot_total`` natural-log magnitude knot values followed by
-        ``[f0, Q, x_low, x_high]`` for each null. Returns the ``(Nf, 3, 3)``
+        ``[f0, Q, x_low, x_high, amplitude]`` for each null. Returns the ``(Nf, 3, 3)``
         real Hermitian covariance.
         """
         params = np.asarray(params, dtype=float)
@@ -99,7 +100,7 @@ class UnmodelledNoiseModel:
         for c, comp in enumerate(COMPONENTS):
             block = params[c * per : (c + 1) * per]
             knot_vals = block[: self.n_knot_total]  # natural-log magnitude
-            lorentz_flat = block[self.n_knot_total :]  # [f0, Q, x_low, x_high]*n
+            lorentz_flat = block[self.n_knot_total :]  # [f0,Q,x_low,x_high,amp]*n
 
             data = np.concatenate([knot_vals, lorentz_flat])
             min_val = math.exp(float(knot_vals.min())) * 1e-2

@@ -190,11 +190,11 @@ def spline_plus_inverse_lorentzian(
 
     frequency_array = frequency_array
     # Separate spline knots and Lorentzian parameters
-    spline_data = data[: -4 * n_lorentz]
-    lor_params_flat = data[-4 * n_lorentz :]
+    spline_data = data[: -5 * n_lorentz]
+    lor_params_flat = data[-5 * n_lorentz :]
 
-    # Reshape parameters for easier handling: [[f0, Q, x_low, x_high], ...]
-    lor_params = lor_params_flat.reshape(n_lorentz, 4)
+    # Reshape parameters: [[f0, Q, x_low, x_high, amplitude], ...]
+    lor_params = lor_params_flat.reshape(n_lorentz, 5)
     base = spline(
         frequency_array, spline_data, knots, kind=kind, fill_value="extrapolate"
     )
@@ -203,7 +203,7 @@ def spline_plus_inverse_lorentzian(
     x_max_val = frequency_array.max()
 
     for i in range(n_lorentz):
-        f0, Q, x_low, x_high = lor_params[i]
+        f0, Q, x_low, x_high, amplitude = lor_params[i]
         if x_high < x_min_val or x_low > x_max_val:
             continue
 
@@ -217,7 +217,7 @@ def spline_plus_inverse_lorentzian(
         if log:
             baseline = np.exp(baseline)
         denominator = _lorentzian_shape(frequency_array[active_mask], f0, Q)
-        depth = baseline - min_val
+        depth = amplitude * (baseline - min_val)
         dip = depth / denominator
 
         # Apply a smooth window (Sine-squared taper) to the dip
