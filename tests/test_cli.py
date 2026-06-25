@@ -69,10 +69,13 @@ class TestLoadConfig:
         from lisa_noise.config import load_config
 
         override = tmp_path / "override.yaml"
-        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 5.0}}), override)
+        OmegaConf.save(
+            OmegaConf.create({"modelled": {"knots": {"prior": {"width_dex": 5.0}}}}),
+            override,
+        )
         cfg = load_config(str(override))
         # user value wins over the package default
-        assert cfg["prior"]["width_dex"] == 5.0
+        assert cfg["modelled"]["knots"]["prior"]["width_dex"] == 5.0
         # unrelated defaults remain in place
         assert cfg["general"]["model"] == "modelled"
 
@@ -81,17 +84,26 @@ class TestLoadConfig:
 
         first = tmp_path / "first.yaml"
         second = tmp_path / "second.yaml"
-        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 5.0}}), first)
-        OmegaConf.save(OmegaConf.create({"prior": {"width_dex": 9.0}}), second)
+        OmegaConf.save(
+            OmegaConf.create({"modelled": {"knots": {"prior": {"width_dex": 5.0}}}}),
+            first,
+        )
+        OmegaConf.save(
+            OmegaConf.create({"modelled": {"knots": {"prior": {"width_dex": 9.0}}}}),
+            second,
+        )
         cfg = load_config(str(first), str(second))
-        assert cfg["prior"]["width_dex"] == 9.0
+        assert cfg["modelled"]["knots"]["prior"]["width_dex"] == 9.0
 
     def test_unknown_key_rejected(self, tmp_path):
         from lisa_noise.config import load_config
 
         bad = tmp_path / "bad.yaml"
         # width_dx is a typo of width_dex — must be rejected, not silently dropped
-        OmegaConf.save(OmegaConf.create({"prior": {"width_dx": 5.0}}), bad)
+        OmegaConf.save(
+            OmegaConf.create({"modelled": {"knots": {"prior": {"width_dx": 5.0}}}}),
+            bad,
+        )
         with pytest.raises(ValueError, match="width_dx"):
             load_config(str(bad))
 

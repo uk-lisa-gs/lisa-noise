@@ -28,14 +28,24 @@ unmodelled:
     n_ghosts: 6
     minimum: 5.0e-5
     maximum: 1.0e-1
-    prior_min: 1.0e-20
-    prior_max: 1.0e-5
+    prior:
+      min: 1.0e-20
+      max: 1.0e-5
 
   lorentzians:
     alpha: 0.7
     smoothing_window: 5
     smoothing_poly: 2
-    param_map:
-      - [[2.0e-2, 4.0e-2], [0.1, 5.0], [1.0e-2, 3.0e-2], [3.0e-2, 5.0e-2]]
-      - [[5.0e-2, 7.0e-2], [0.1, 5.0], [4.0e-2, 6.0e-2], [6.0e-2, 8.0e-2]]
-      - [[8.0e-2, 1.0e-1], [0.1, 5.0], [7.0e-2, 9.0e-2], [9.0e-2, 1.0e-1]]
+    prior:
+      - f0:     [2.0e-2, 4.0e-2]
+        q:      [0.1, 5.0]
+        x_low:  [1.0e-2, 3.0e-2]
+        x_high: [3.0e-2, 5.0e-2]
+      - f0:     [5.0e-2, 7.0e-2]
+        q:      [0.1, 5.0]
+        x_low:  [4.0e-2, 6.0e-2]
+        x_high: [6.0e-2, 8.0e-2]
+      - f0:     [8.0e-2, 1.0e-1]
+        q:      [0.1, 5.0]
+        x_low:  [7.0e-2, 9.0e-2]
+        x_high: [9.0e-2, 1.0e-1]

@@ -27,6 +27,8 @@ modelled:
     n_oms_knots: 8   # number of OMS knots inside the science band (log-uniform spacing)
     # TMA knots are placed adaptively around the spectral turning point;
     # their count is determined automatically from the science band and fbreak.
+    prior:
+      width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
 
   # ── Likelihood mask ───────────────────────────────────────────────────────────

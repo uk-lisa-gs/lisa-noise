@@ -6,10 +6,6 @@ general:
   output_directory: "./"
   use_jax: false
 
-# ── Prior ─────────────────────────────────────────────────────────────────────
-prior:
-  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
-
 # ── Inference ─────────────────────────────────────────────────────────────────
 # Each method has an options block named after it; the keys are passed straight
 # to the backend, so they match its parameters (plus a convenience `seed`).

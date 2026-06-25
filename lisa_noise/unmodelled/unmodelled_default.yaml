@@ -21,20 +21,28 @@ unmodelled:
     minimum: 5.0e-5      # Hz — lower edge of the knot span
     maximum: 1.0e-1      # Hz — upper edge of the knot span
     # Uniform prior on every knot value, in natural-log magnitude:
-    # uniform(log(prior_min), log(prior_max)).
-    prior_min: 1.0e-20
-    prior_max: 1.0e-5
+    # uniform(log(min), log(max)).
+    prior:
+      min: 1.0e-20
+      max: 1.0e-5
 
   # ── Inverted Lorentzians ──────────────────────────────────────────────────────
-  # All four params per null (f0, Q, x_low, x_high) are sampled. `param_map` gives
-  # the uniform prior range for each, in that order, one entry per null. The number
-  # of nulls is len(param_map).
   lorentzians:
     alpha: 0.7            # sine-squared taper fraction for the window edges
     smoothing_window: 5   # Savitzky-Golay window applied to each PSD (null to disable)
     smoothing_poly: 2     # Savitzky-Golay polynomial order
-    param_map:
-      # [ [f0_lo, f0_hi], [Q_lo, Q_hi], [x_low_lo, x_low_hi], [x_high_lo, x_high_hi] ]
-      - [[2.0e-2, 4.0e-2], [0.1, 5.0], [1.0e-2, 3.0e-2], [3.0e-2, 5.0e-2]]
-      - [[5.0e-2, 7.0e-2], [0.1, 5.0], [4.0e-2, 6.0e-2], [6.0e-2, 8.0e-2]]
-      - [[8.0e-2, 1.0e-1], [0.1, 5.0], [7.0e-2, 9.0e-2], [9.0e-2, 1.0e-1]]
+    # All four params per null are sampled under a uniform [min, max] prior.
+    # One block per null; the number of nulls is the length of this list.
+    prior:
+      - f0:     [2.0e-2, 4.0e-2]
+        q:      [0.1, 5.0]
+        x_low:  [1.0e-2, 3.0e-2]
+        x_high: [3.0e-2, 5.0e-2]
+      - f0:     [5.0e-2, 7.0e-2]
+        q:      [0.1, 5.0]
+        x_low:  [4.0e-2, 6.0e-2]
+        x_high: [6.0e-2, 8.0e-2]
+      - f0:     [8.0e-2, 1.0e-1]
+        q:      [0.1, 5.0]
+        x_low:  [7.0e-2, 9.0e-2]
+        x_high: [9.0e-2, 1.0e-1]

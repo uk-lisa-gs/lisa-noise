@@ -5,11 +5,7 @@ general:
   model: "modelled"
   use_jax: true
 
-# ── Prior ─────────────────────────────────────────────────────────────────────                                                                                             
-prior:
-  width_dex: 20.0   # full width of the uniform prior on each knot in log10 units                                                                                            
-
-# ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────                                                                                             
+# ── MCMC sampler (eryn EnsembleSampler) ───────────────────────────────────────
 inference:
   method: "mle"  # "mle" or "mcmc"
 
@@ -20,13 +16,13 @@ condor:
   environment_path: "/path/to/lisa-noise/"
 
 modelled:
-  # ── Science band ──────────────────────────────────────────────────────────────                                                                                           
+  # ── Science band ──────────────────────────────────────────────────────────────
   science_band:
-    f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood                                                                                          
-    f_max: 1.0e-1   # Hz  — upper edge                                                                                                                                       
+    f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood
+    f_max: 1.0e-1   # Hz  — upper edge
 
 
-  # ── Instrument noise seed (used only to initialise knot values) ───────────────                                                                                           
+  # ── Instrument noise seed (used only to initialise knot values) ───────────────
   # These parameters define the parametric TMA and OMS shapes passed to                                                                                                      
   # psds_from_cfg / build_knots.  They are NOT sampled; they only set the                                                                                                    
   # starting point for the MCMC walkers.             
@@ -39,11 +35,13 @@ modelled:
     oms_fknees:            2.0e-3    # Hz        — OMS low-frequency knee                                                                                                    
 
 
-  # ── Spline knot placement ─────────────────────────────────────────────────────                                                                                           
+  # ── Spline knot placement ─────────────────────────────────────────────────────
   knots:
-    n_oms_knots: 8   # number of OMS knots inside the science band (log-uniform spacing)                                                                                     
-    # TMA knots are placed adaptively around the spectral turning point;                                                                                                     
-    # their count is determined automatically from the science band and fbreak.                                                                                              
+    n_oms_knots: 8   # number of OMS knots inside the science band (log-uniform spacing)
+    # TMA knots are placed adaptively around the spectral turning point;
+    # their count is determined automatically from the science band and fbreak.
+    prior:
+      width_dex: 20.0   # full width of the uniform prior on each knot in log10 units
 
 
   # ── Likelihood mask ───────────────────────────────────────────────────────────                                                                                           

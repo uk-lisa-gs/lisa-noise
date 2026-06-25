@@ -275,7 +275,7 @@ class ModelledPipeline(Pipeline):
             xp=xp,
         )
 
-        prior_width = float(self.config["prior"]["width_dex"])
+        prior_width = float(knots_cfg["prior"]["width_dex"])
         bounds, x0 = build_bounds(
             knots,
             prior_width_dominant=prior_width,
@@ -346,7 +346,7 @@ class UnmodelledPipeline(Pipeline):
         science_band = self._science_band()
         knots_cfg = model_cfg["knots"]
         lor_cfg = model_cfg["lorentzians"]
-        param_map = lor_cfg["param_map"]  # per-null [[f0],[Q],[x_low],[x_high]] ranges
+        lor_prior = lor_cfg["prior"]  # one {f0, q, x_low, x_high} block per null
 
         # Geometry isn't used by the model; the LTTs are recorded only for the
         # output file's (model-agnostic) geometry block and segment selection.
@@ -358,13 +358,13 @@ class UnmodelledPipeline(Pipeline):
             float(knots_cfg["maximum"]),
             n_knots=int(knots_cfg["n_knots"]),
             n_ghosts=int(knots_cfg["n_ghosts"]),
-            n_lorentz=len(param_map),
+            n_lorentz=len(lor_prior),
             alpha=float(lor_cfg["alpha"]),
             smoothing_window=lor_cfg["smoothing_window"],
             smoothing_poly=int(lor_cfg["smoothing_poly"]),
         )
 
-        x0, bounds, param_names = self._build_parameters(model, knots_cfg, param_map)
+        x0, bounds, param_names = self._build_parameters(model, knots_cfg, lor_prior)
 
         return SetupData(
             model_name="unmodelled",
@@ -382,7 +382,7 @@ class UnmodelledPipeline(Pipeline):
                     "maximum": float(knots_cfg["maximum"]),
                     "n_knots": int(knots_cfg["n_knots"]),
                     "n_ghosts": int(knots_cfg["n_ghosts"]),
-                    "n_lorentz": len(param_map),
+                    "n_lorentz": len(lor_prior),
                     "alpha": float(lor_cfg["alpha"]),
                     "smoothing_window": lor_cfg["smoothing_window"],
                     "smoothing_poly": int(lor_cfg["smoothing_poly"]),
@@ -390,39 +390,43 @@ class UnmodelledPipeline(Pipeline):
             },
         )
 
+    # Lorentzian prior dict keys (data order) → parameter-name labels.
+    _LOR_PRIOR = (("f0", "f0"), ("q", "q"), ("x_low", "xlow"), ("x_high", "xhigh"))
+
     def _build_parameters(
-        self, model: Any, knots_cfg: dict, param_map: list
+        self, model: Any, knots_cfg: dict, lor_prior: list
     ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], list[str]]:
         """Assemble x0, box bounds, and names directly from the config priors.
 
         The same priors apply to all six components (in COMPONENTS order): every
         knot value is uniform in natural-log magnitude over
-        ``[log(prior_min), log(prior_max)]``; each null's four Lorentzian params
-        ``[f0, Q, x_low, x_high]`` take their uniform ranges from ``param_map``.
-        ``x0`` is the prior midpoint (the optimiser/sampler draws from the box).
+        ``[log(min), log(max)]``; each null's four Lorentzian params take their
+        ``[min, max]`` ranges from the per-null blocks in ``lor_prior``, in the
+        ``[f0, Q, x_low, x_high]`` data order. ``x0`` is the prior midpoint (the
+        optimiser/sampler draws from the box).
         """
         import math
 
         from lisa_noise.unmodelled.compute_covariance import COMPONENTS
 
-        knot_lo = math.log(float(knots_cfg["prior_min"]))
-        knot_hi = math.log(float(knots_cfg["prior_max"]))
-        lor_labels = ("f0", "q", "xlow", "xhigh")
+        knot_lo = math.log(float(knots_cfg["prior"]["min"]))
+        knot_hi = math.log(float(knots_cfg["prior"]["max"]))
 
         x0, lower, upper, names = [], [], [], []
 
         def _add(lo: float, hi: float, name: str) -> None:
-            lower.append(lo)
-            upper.append(hi)
-            x0.append(0.5 * (lo + hi))
+            lower.append(float(lo))
+            upper.append(float(hi))
+            x0.append(0.5 * (float(lo) + float(hi)))
             names.append(name)
 
         for comp in COMPONENTS:
             for i in range(model.n_knot_total):
                 _add(knot_lo, knot_hi, f"{comp}_knot_{i}")
-            for k, ranges in enumerate(param_map):
-                for (lo, hi), label in zip(ranges, lor_labels):
-                    _add(float(lo), float(hi), f"{comp}_{label}_{k}")
+            for k, null in enumerate(lor_prior):
+                for key, label in self._LOR_PRIOR:
+                    lo, hi = null[key]
+                    _add(lo, hi, f"{comp}_{label}_{k}")
 
         return np.array(x0), (np.array(lower), np.array(upper)), names
 
