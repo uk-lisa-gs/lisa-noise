@@ -2,10 +2,10 @@
 # Defaults for the unmodelled pipeline. Fields absent from your override file
 # fall back to these values.
 #
-# The unmodelled model fits the six independent components of the XYZ
-# covariance directly (three auto-PSDs, three cross-spectra), each as a cubic
-# spline plus inverted Lorentzians. Every parameter is sampled under a uniform
-# prior; no detector geometry is propagated.
+# The unmodelled model fits the XYZ covariance directly: a spline for each
+# diagonal auto-PSD, a complex (real + imaginary) spline for each off-diagonal
+# cross-spectrum, and one inverted-Lorentzian null comb per channel. Priors are
+# uniform; the diagonal knots can instead be anchored on the Welch PSD.
 # ─────────────────────────────────────────────────────────────────────────────
 
 unmodelled:
@@ -20,34 +20,27 @@ unmodelled:
     n_ghosts: 6          # ghost knots (placed outside [minimum, maximum])
     minimum: 5.0e-5      # Hz — lower edge of the knot span
     maximum: 1.0e-1      # Hz — upper edge of the knot span
-    # Knot prior given as ASD [min, max]. The knots model the PSD (= ASD^2), so
-    # each knot is uniform in natural-log PSD magnitude over
-    # uniform(2*log(min), 2*log(max)) — i.e. PSD in [min^2, max^2].
     prior:
+      # Broad prior: diagonal knots uniform in PSD over [min^2, max^2] (ASD given);
+      # cross real/imag knots uniform over +/- max^2.
       knot_asd_amp: [1.0e-20, 1.0e-5]   # ASD -> PSD in [1e-40, 1e-10]
+      # If welch: true, anchor the diagonal knots on the Welch PSD instead,
+      # within a multiplicative factor (PSD * [1/factor, factor]).
+      welch: false
+      welch_factor: 1000.0
 
-  # ── Inverted Lorentzians ──────────────────────────────────────────────────────
-  lorentzians:
-    alpha: 0.7            # sine-squared taper fraction for the window edges
-    smoothing_window: 5   # Savitzky-Golay window applied to each PSD (null to disable)
-    smoothing_poly: 2     # Savitzky-Golay polynomial order
-    # All five params per null are sampled under a uniform [min, max] prior.
-    # `amplitude` is the fractional notch depth: the dip reaches
-    # amplitude * (baseline - min_val) at the resonance, so [0, 1] keeps the
-    # PSD positive. One block per null; the number of nulls is the list length.
+  # ── Per-channel nulls ─────────────────────────────────────────────────────────
+  # One inverted-Lorentzian (f0, Q, amplitude) per block, applied to every channel
+  # (X, Y, Z) and combined as the product in each cross-spectrum. amplitude is the
+  # fractional notch depth (in [0, 1)). The number of nulls is the list length.
+  nulls:
     prior:
       - f0:        [2.0e-2, 4.0e-2]
-        q:         [0.1, 5.0]
-        x_low:     [1.0e-2, 3.0e-2]
-        x_high:    [3.0e-2, 5.0e-2]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]
       - f0:        [5.0e-2, 7.0e-2]
-        q:         [0.1, 5.0]
-        x_low:     [4.0e-2, 6.0e-2]
-        x_high:    [6.0e-2, 8.0e-2]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]
       - f0:        [8.0e-2, 1.0e-1]
-        q:         [0.1, 5.0]
-        x_low:     [7.0e-2, 9.0e-2]
-        x_high:    [9.0e-2, 1.0e-1]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]

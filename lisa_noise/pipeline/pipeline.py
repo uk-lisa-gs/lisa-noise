@@ -333,46 +333,55 @@ class UnmodelledPipeline(Pipeline):
     """
 
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
-        """Build the spline+Lorentzian XYZ model and its free-parameter vector."""
+        """Build the unmodelled XYZ model and its free-parameter vector."""
         from lisa_noise.modelled.compute_covariance import _interpolate_ltts
+        from lisa_noise.unmodelled.compute_covariance import (
+            UnmodelledNoiseModel,
+            UnmodelledNoiseModelJax,
+        )
+        from lisa_noise.unmodelled.prior import build_bounds, welch_psd_estimate
+
+        cfg = self.config["unmodelled"]
+        knots_cfg = cfg["knots"]
+        nulls_cfg = cfg["nulls"]
+        knot_prior = knots_cfg["prior"]
 
         use_jax = self.config["general"].get("use_jax", False)
-        if use_jax:
-            from lisa_noise.unmodelled.compute_covariance_jax import (
-                UnmodelledNoiseModelJax as NoiseModel,
-            )
-        else:
-            from lisa_noise.unmodelled.compute_covariance import (
-                UnmodelledNoiseModel as NoiseModel,
-            )
-
-        model_cfg = self.config["unmodelled"]
-        science_band = self._science_band()
-        knots_cfg = model_cfg["knots"]
-        lor_cfg = model_cfg["lorentzians"]
-        lor_prior = lor_cfg["prior"]  # one {f0,q,x_low,x_high,amplitude} block per null
-
-        # Geometry isn't used by the model; the LTTs are recorded only for the
-        # output file's (model-agnostic) geometry block and segment selection.
-        ltts = _interpolate_ltts(segment.ltts, float(segment.t0))[0]  # (6,)
-
+        NoiseModel = UnmodelledNoiseModelJax if use_jax else UnmodelledNoiseModel
         model = NoiseModel(
             segment.freq,
             float(knots_cfg["minimum"]),
             float(knots_cfg["maximum"]),
             n_knots=int(knots_cfg["n_knots"]),
             n_ghosts=int(knots_cfg["n_ghosts"]),
-            n_lorentz=len(lor_prior),
-            alpha=float(lor_cfg["alpha"]),
-            smoothing_window=lor_cfg["smoothing_window"],
-            smoothing_poly=int(lor_cfg["smoothing_poly"]),
+            n_lorentz=len(nulls_cfg["prior"]),
         )
 
-        x0, bounds, param_names = self._build_parameters(model, knots_cfg, lor_prior)
+        # Diagonal knots are anchored on the Welch PSD when requested, else broad.
+        welch_psd = None
+        if knot_prior.get("welch", False):
+            welch_psd = welch_psd_estimate(
+                segment.data_xyz,
+                segment.delta_t,
+                segment.n_samples,
+                n_average=int(knot_prior.get("welch_n_average", 12)),
+            )
+        bounds, x0, param_names = build_bounds(
+            model,
+            tuple(knot_prior["knot_asd_amp"]),
+            nulls_cfg["prior"],
+            welch_psd=welch_psd,
+            freq=segment.freq,
+            welch_factor=float(knot_prior.get("welch_factor", 1000.0)),
+        )
+
+        # Geometry isn't used by the model; the LTTs are recorded only for the
+        # output file's (model-agnostic) geometry block and segment selection.
+        ltts = _interpolate_ltts(segment.ltts, float(segment.t0))[0]  # (6,)
 
         return SetupData(
             model_name="unmodelled",
-            science_band=science_band,
+            science_band=self._science_band(),
             model_callable=model,
             x0=x0,
             bounds=bounds,
@@ -386,63 +395,10 @@ class UnmodelledPipeline(Pipeline):
                     "maximum": float(knots_cfg["maximum"]),
                     "n_knots": int(knots_cfg["n_knots"]),
                     "n_ghosts": int(knots_cfg["n_ghosts"]),
-                    "n_lorentz": len(lor_prior),
-                    "alpha": float(lor_cfg["alpha"]),
-                    "smoothing_window": lor_cfg["smoothing_window"],
-                    "smoothing_poly": int(lor_cfg["smoothing_poly"]),
+                    "n_lorentz": len(nulls_cfg["prior"]),
                 }
             },
         )
-
-    # Lorentzian prior dict keys (data order) → parameter-name labels.
-    _LOR_PRIOR = (
-        ("f0", "f0"),
-        ("q", "q"),
-        ("x_low", "xlow"),
-        ("x_high", "xhigh"),
-        ("amplitude", "amp"),
-    )
-
-    def _build_parameters(
-        self, model: Any, knots_cfg: dict, lor_prior: list
-    ) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], list[str]]:
-        """Assemble x0, box bounds, and names directly from the config priors.
-
-        The same priors apply to all six components (in COMPONENTS order): the
-        knot prior ``knot_asd_amp: [min, max]`` is given as ASD, while the knots
-        themselves model the PSD (= ASD²), so every knot value is uniform in
-        natural-log PSD magnitude over ``[2·log(min), 2·log(max)]``. Each null's
-        five Lorentzian params take their ``[min, max]`` ranges from the per-null
-        blocks in ``lor_prior``, in the ``[f0, Q, x_low, x_high, amplitude]``
-        data order. ``x0`` is the prior midpoint (the sampler draws from the box).
-        """
-        import math
-
-        from lisa_noise.unmodelled.compute_covariance import COMPONENTS
-
-        # knot_asd_amp is an ASD [min, max]; knots model the PSD, so the
-        # natural-log PSD-magnitude bounds are 2·log(ASD).
-        asd_lo, asd_hi = knots_cfg["prior"]["knot_asd_amp"]
-        knot_lo = 2.0 * math.log(float(asd_lo))
-        knot_hi = 2.0 * math.log(float(asd_hi))
-
-        x0, lower, upper, names = [], [], [], []
-
-        def _add(lo: float, hi: float, name: str) -> None:
-            lower.append(float(lo))
-            upper.append(float(hi))
-            x0.append(0.5 * (float(lo) + float(hi)))
-            names.append(name)
-
-        for comp in COMPONENTS:
-            for i in range(model.n_knot_total):
-                _add(knot_lo, knot_hi, f"{comp}_knot_{i}")
-            for k, null in enumerate(lor_prior):
-                for key, label in self._LOR_PRIOR:
-                    lo, hi = null[key]
-                    _add(lo, hi, f"{comp}_{label}_{k}")
-
-        return np.array(x0), (np.array(lower), np.array(upper)), names
 
 
 _PIPELINE_TYPES["modelled"] = ModelledPipeline

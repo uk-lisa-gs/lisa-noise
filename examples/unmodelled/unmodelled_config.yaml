@@ -3,7 +3,7 @@ general:
   input_file: "/path/to/processed_noise_segments.h5"
   output_directory: "/path/to/output_directory/"
   model: "unmodelled"
-  use_jax: false   # the unmodelled model uses scipy; jax is not supported
+  use_jax: false   # true -> jit-compiled JAX backend (same model)
 
 # ── Inference ─────────────────────────────────────────────────────────────────
 inference:
@@ -15,9 +15,9 @@ inference:
     seed: 42
 
 # ── Unmodelled XYZ model ──────────────────────────────────────────────────────
-# Fits the six independent components of the XYZ covariance directly (three
-# auto-PSDs, three cross-spectra) as cubic splines plus inverted Lorentzians.
-# Every parameter is sampled under a uniform prior; no geometry is propagated.
+# Diagonal auto-PSD splines, complex (real + imaginary) off-diagonal splines, and
+# one inverted-Lorentzian null comb per channel. Priors are uniform; the diagonal
+# knots can instead be anchored on the Welch PSD (welch: true).
 unmodelled:
   science_band:
     f_min: 1.0e-4
@@ -29,25 +29,18 @@ unmodelled:
     minimum: 5.0e-5
     maximum: 1.0e-1
     prior:
-      knot_asd_amp: [1.0e-20, 1.0e-5]   # ASD [min, max]; knots model PSD = ASD^2
+      knot_asd_amp: [1.0e-20, 1.0e-5]   # broad: ASD [min, max]; knots model PSD = ASD^2
+      welch: false                       # true -> anchor diagonal knots on the Welch PSD
+      welch_factor: 1000.0               # +/- multiplicative factor when welch: true
 
-  lorentzians:
-    alpha: 0.7
-    smoothing_window: 5
-    smoothing_poly: 2
+  nulls:
     prior:
       - f0:        [2.0e-2, 4.0e-2]
-        q:         [0.1, 5.0]
-        x_low:     [1.0e-2, 3.0e-2]
-        x_high:    [3.0e-2, 5.0e-2]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]
       - f0:        [5.0e-2, 7.0e-2]
-        q:         [0.1, 5.0]
-        x_low:     [4.0e-2, 6.0e-2]
-        x_high:    [6.0e-2, 8.0e-2]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]
       - f0:        [8.0e-2, 1.0e-1]
-        q:         [0.1, 5.0]
-        x_low:     [7.0e-2, 9.0e-2]
-        x_high:    [9.0e-2, 1.0e-1]
-        amplitude: [0.0, 1.0]
+        q:         [0.5, 5.0]
+        amplitude: [0.0, 0.95]

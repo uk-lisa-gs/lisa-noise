@@ -1,134 +1,121 @@
 # Licensed under an apache style license -- see LICENSE.md
 from __future__ import annotations
 
-import math
-from typing import TYPE_CHECKING, Any
+from functools import partial
 
 import numpy as np
 
 from lisa_noise.spline import knots as place_knots
-from lisa_noise.spline import spline_plus_inverse_lorentzian
+from lisa_noise.spline import spline_basis
 
-if TYPE_CHECKING:
-    from lisa_noise.types import PipelineResult
+CHANNELS = ("X", "Y", "Z")
+CROSS = ((0, 1), (1, 2), (0, 2))  # off-diagonal (row, col): XY, YZ, XZ
 
-# Component name → (row, col) in the 3x3 Hermitian XYZ covariance.
-COMPONENTS = ("xx", "yy", "zz", "xy", "yz", "xz")
-COMPONENT_INDEX = {
-    "xx": (0, 0),
-    "yy": (1, 1),
-    "zz": (2, 2),
-    "xy": (0, 1),
-    "yz": (1, 2),
-    "xz": (0, 2),
-}
-_AUTO = {"xx", "yy", "zz"}
+
+def _channel_notch(frequency, channel_nulls, n_lorentz, xp):
+    """Multiplicative inverted-Lorentzian null comb for one channel."""
+    notch = xp.ones_like(frequency)
+    for k in range(n_lorentz):
+        f0, quality, amplitude = (
+            channel_nulls[k, 0],
+            channel_nulls[k, 1],
+            channel_nulls[k, 2],
+        )
+        gamma = f0 / (2.0 * quality)
+        notch = notch * (1.0 - amplitude / (1.0 + ((frequency - f0) / gamma) ** 2))
+    return notch
+
+
+def evaluate_covariance(params, basis, frequency, n_knot_total, n_lorentz, xp):
+    """Build the (Nf, 3, 3) Hermitian covariance from a flat parameter vector.
+
+    Layout: 3 diagonal log-PSD knot blocks, 3 cross real blocks, 3 cross imag
+    blocks, then 3 per-channel (f0, Q, amplitude) null combs. ``xp`` is numpy or
+    jax.numpy. Each cross-spectrum gets the product of its two channels' nulls.
+    """
+    nk = n_knot_total
+    diag = params[: 3 * nk].reshape(3, nk)
+    cross_re = params[3 * nk : 6 * nk].reshape(3, nk)
+    cross_im = params[6 * nk : 9 * nk].reshape(3, nk)
+    nulls = params[9 * nk :].reshape(3, n_lorentz, 3)
+
+    notch = [_channel_notch(frequency, nulls[c], n_lorentz, xp) for c in range(3)]
+    auto = [xp.exp(basis @ diag[c]) * notch[c] for c in range(3)]
+    cross = [
+        (basis @ cross_re[k] + 1j * (basis @ cross_im[k])) * notch[i] * notch[j]
+        for k, (i, j) in enumerate(CROSS)
+    ]
+    c01, c12, c02 = cross
+    row0 = xp.stack([auto[0] + 0j, c01, c02], axis=-1)
+    row1 = xp.stack([xp.conj(c01), auto[1] + 0j, c12], axis=-1)
+    row2 = xp.stack([xp.conj(c02), xp.conj(c12), auto[2] + 0j], axis=-1)
+    return xp.stack([row0, row1, row2], axis=1)
 
 
 class UnmodelledNoiseModel:
-    """Spline + inverted-Lorentzian model of the XYZ noise covariance.
-
-    Each of the six independent covariance components (three auto-PSDs, three
-    cross-spectra) is a :func:`~lisa_noise.spline.spline_plus_inverse_lorentzian`
-    in real frequency: a cubic spline (knots placed by
-    :func:`~lisa_noise.spline.knots`) plus ``n_lorentz`` inverted Lorentzians.
-    Every parameter is fitted — the ``n_knots + n_ghosts`` knot values (in
-    natural-log magnitude) and, per null,
-    ``[f0, Q, x_low, x_high, amplitude]``. Priors are supplied by the pipeline;
-    this class only evaluates.
-
-    Bound to a fixed frequency grid, so ``__call__(freq_array, params)`` ignores
-    ``freq_array`` and returns the ``(Nf, 3, 3)`` covariance.
-
-    Parameters
-    ----------
-    freq : (Nf,) array
-        Frequency grid in Hz (the data band).
-    minimum, maximum : float
-        Knot span in Hz passed to :func:`~lisa_noise.spline.knots`.
-    n_knots, n_ghosts : int
-        Number of in-band knots and ghost knots; all are fitted.
-    n_lorentz : int
-        Number of inverted Lorentzians per component.
-    alpha, smoothing_window, smoothing_poly
-        Passed through to :func:`~lisa_noise.spline.spline_plus_inverse_lorentzian`.
-    """
+    """XYZ covariance: diagonal auto-PSD splines, complex off-diagonal splines,
+    and one inverted-Lorentzian null comb per channel."""
 
     def __init__(
-        self,
-        freq: np.ndarray,
-        minimum: float,
-        maximum: float,
-        n_knots: int = 10,
-        n_ghosts: int = 6,
-        n_lorentz: int = 3,
-        alpha: float = 0.7,
-        smoothing_window: int | None = 5,
-        smoothing_poly: int = 2,
-    ) -> None:
-        self._freq = np.asarray(freq)
+        self, freq, minimum, maximum, n_knots=10, n_ghosts=6, n_lorentz=3, **_ignored
+    ):
+        self._freq = np.asarray(freq, dtype=float)
         self._knot_freq = place_knots(
             minimum, maximum, int(n_knots), ghost_knots=int(n_ghosts)
         )
-        self.n_knot_total = len(self._knot_freq)  # in-band knots + ghosts
+        self.n_knot_total = len(self._knot_freq)
         self.n_lorentz = int(n_lorentz)
-        self._alpha = float(alpha)
-        self._smoothing_window = smoothing_window
-        self._smoothing_poly = smoothing_poly
-        # Auto-PSDs are positive; cross-spectra are modelled real and negative.
-        self.component_signs = np.array(
-            [1.0 if c in _AUTO else -1.0 for c in COMPONENTS]
-        )
+        self._B = spline_basis(self._knot_freq, self._freq, log=False)
 
     @property
-    def n_per_component(self) -> int:
-        """Free parameters per component: knot values plus 5 per null."""
-        return self.n_knot_total + 5 * self.n_lorentz
+    def n_params(self):
+        return 9 * self.n_knot_total + 3 * self.n_lorentz * 3
 
-    def __call__(self, freq_array: Any, params: Any) -> np.ndarray:
-        """Evaluate the XYZ covariance for a free-parameter vector.
+    def __call__(self, freq_array, params):
+        return evaluate_covariance(
+            np.asarray(params, dtype=float),
+            self._B,
+            self._freq,
+            self.n_knot_total,
+            self.n_lorentz,
+            np,
+        )
 
-        ``params`` is, per component in :data:`COMPONENTS` order, the
-        ``n_knot_total`` natural-log magnitude knot values followed by
-        ``[f0, Q, x_low, x_high, amplitude]`` for each null. Returns the ``(Nf, 3, 3)``
-        real Hermitian covariance.
-        """
-        params = np.asarray(params, dtype=float)
-        per = self.n_per_component
-        cov = np.zeros((len(self._freq), 3, 3), dtype=complex)
 
-        for c, comp in enumerate(COMPONENTS):
-            block = params[c * per : (c + 1) * per]
-            knot_vals = block[: self.n_knot_total]  # natural-log magnitude
-            lorentz_flat = block[self.n_knot_total :]  # [f0,Q,x_low,x_high,amp]*n
+class UnmodelledNoiseModelJax(UnmodelledNoiseModel):
+    """JAX version of :class:`UnmodelledNoiseModel`: same model, jit-compiled."""
 
-            data = np.concatenate([knot_vals, lorentz_flat])
-            min_val = math.exp(float(knot_vals.min())) * 1e-2
-            magnitude = np.exp(
-                spline_plus_inverse_lorentzian(
-                    self._freq,
-                    data,
-                    self._knot_freq,
-                    self.n_lorentz,
-                    min_val=min_val,
-                    smoothing_window=self._smoothing_window,
-                    smoothing_poly=self._smoothing_poly,
-                    alpha=self._alpha,
-                    log=True,
-                )
+    def __init__(
+        self, freq, minimum, maximum, n_knots=10, n_ghosts=6, n_lorentz=3, **_ignored
+    ):
+        import jax
+        import jax.numpy as jnp
+
+        jax.config.update("jax_enable_x64", True)
+        super().__init__(
+            freq, minimum, maximum, n_knots=n_knots, n_ghosts=n_ghosts,
+            n_lorentz=n_lorentz,
+        )
+        self._B = jnp.asarray(self._B)
+        self._evaluate = jax.jit(
+            partial(
+                evaluate_covariance,
+                basis=self._B,
+                frequency=jnp.asarray(self._freq),
+                n_knot_total=self.n_knot_total,
+                n_lorentz=self.n_lorentz,
+                xp=jnp,
             )
-            value = self.component_signs[c] * magnitude
-            i, j = COMPONENT_INDEX[comp]
-            cov[:, i, j] = value
-            if i != j:
-                cov[:, j, i] = value  # real Hermitian symmetry
-        return cov
+        )
+
+    def __call__(self, freq_array, params):
+        import jax.numpy as jnp
+
+        return self._evaluate(jnp.asarray(params))
 
 
-def model_from_result(
-    result: "PipelineResult", frequency: np.ndarray
-) -> UnmodelledNoiseModel:
-    """Rebuild the :class:`UnmodelledNoiseModel` from a stored unmodelled result."""
+def model_from_result(result, frequency):
+    """Rebuild the model from a stored unmodelled result."""
     cfg = result.extras["model"]
     return UnmodelledNoiseModel(
         np.asarray(frequency),
@@ -137,16 +124,11 @@ def model_from_result(
         n_knots=int(cfg["n_knots"]),
         n_ghosts=int(cfg["n_ghosts"]),
         n_lorentz=int(cfg["n_lorentz"]),
-        alpha=float(cfg["alpha"]),
-        smoothing_window=cfg["smoothing_window"],
-        smoothing_poly=int(cfg["smoothing_poly"]),
     )
 
 
-def covariance_from_result(
-    result: "PipelineResult", frequency: np.ndarray
-) -> np.ndarray:
-    """Rebuild the XYZ covariance from a stored unmodelled result at its MLE."""
+def covariance_from_result(result, frequency):
+    """Rebuild the XYZ covariance from a stored result at its MLE."""
     model = model_from_result(result, frequency)
     params = np.array([result.mle[name] for name in result.param_names])
     return model(frequency, params)
