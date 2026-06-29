@@ -55,11 +55,35 @@ class SegmentVerification:
     band_xyz: np.ndarray | None = None  # (Nf, 3, 2)
     band_aet: np.ndarray | None = None  # (Nf, 3, 2)
     credible_level: float | None = None
+    # Off-diagonal (complex) cross-spectra: XY/YZ/XZ (XYZ) or AE/ET/AT (AET).
+    model_cross_xyz: np.ndarray | None = None  # (Nf, 3) complex
+    model_cross_aet: np.ndarray | None = None
+    pgram_cross_xyz: np.ndarray | None = None
+    pgram_cross_aet: np.ndarray | None = None
+    l1_cross_xyz: np.ndarray | None = None
+    l1_cross_aet: np.ndarray | None = None
+
+
+# Off-diagonal (row, col) pairs: XY/AE, YZ/ET, XZ/AT.
+_CROSS_IDX = ((0, 1), (1, 2), (0, 2))
+_CROSS_LABELS = {"XYZ": ("XY", "YZ", "XZ"), "AET": ("AE", "ET", "AT")}
 
 
 def _diag(cov: np.ndarray) -> np.ndarray:
     """Real diagonal channels of a ``(Nf, 3, 3)`` covariance stack → ``(Nf, 3)``."""
     return np.real(np.diagonal(cov, axis1=1, axis2=2))
+
+
+def _cross(cov: np.ndarray) -> np.ndarray:
+    """Off-diagonal channels of a ``(Nf, 3, 3)`` stack → ``(Nf, 3)`` complex."""
+    return np.stack([cov[:, i, j] for (i, j) in _CROSS_IDX], axis=1)
+
+
+def _cross_periodogram(data: np.ndarray, psd_fac: float) -> np.ndarray:
+    """Cross-periodogram ``dᵢ·conj(dⱼ)`` for each pair → ``(Nf, 3)`` complex."""
+    return np.stack(
+        [data[:, i] * np.conj(data[:, j]) for (i, j) in _CROSS_IDX], axis=1
+    ) * psd_fac
 
 
 def _interp_l1(
@@ -162,8 +186,11 @@ def verify_segment(
 
     # Periodogram: |FFT|² normalised to a one-sided PSD, rotated into AET.
     psd_fac = 2.0 * dt / N
+    data_aet = data_xyz @ U_AET.T
     periodogram_xyz = np.abs(data_xyz) ** 2 * psd_fac
-    periodogram_aet = np.abs(data_xyz @ U_AET.T) ** 2 * psd_fac
+    periodogram_aet = np.abs(data_aet) ** 2 * psd_fac
+    pgram_cross_xyz = _cross_periodogram(data_xyz, psd_fac)
+    pgram_cross_aet = _cross_periodogram(data_aet, psd_fac)
 
     # Best-fit (MAP) model covariance (rebuilds knots + LTT geometry internally).
     _, covariance_from_result = _reconstruction_fns(result.model_name)
@@ -201,14 +228,24 @@ def verify_segment(
         band_xyz=band_xyz,
         band_aet=band_aet,
         credible_level=level,
+        model_cross_xyz=_cross(C_mle),
+        model_cross_aet=_cross(C_aet),
+        pgram_cross_xyz=pgram_cross_xyz,
+        pgram_cross_aet=pgram_cross_aet,
+        l1_cross_xyz=_cross(l1_xyz),
+        l1_cross_aet=_cross(l1_aet),
     )
 
 
 def plot_verification(v: SegmentVerification):
-    """Render the 3×2 (XYZ | AET) comparison figure and return the ``Figure``."""
+    """Render the 6×2 (XYZ | AET) comparison figure and return the ``Figure``.
+
+    Top three rows are the auto-PSDs; bottom three are the cross-spectra (model
+    real/imag vs the cross-periodogram and the L1 estimate).
+    """
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(3, 2, figsize=(14, 10), sharex=True)
+    fig, axes = plt.subplots(6, 2, figsize=(14, 18), sharex=True)
     fig.suptitle(
         f"Segment {v.segment_idx} — model covariance vs L1 estimate & periodogram",
         fontsize=13,
@@ -217,46 +254,45 @@ def plot_verification(v: SegmentVerification):
     has_band = v.band_xyz is not None
     model_label = "Model (MAP)" if has_band else "Model"
     columns = [
-        ("XYZ", v.periodogram_xyz, v.model_xyz, v.l1_xyz, v.band_xyz),
-        ("AET", v.periodogram_aet, v.model_aet, v.l1_aet, v.band_aet),
+        ("XYZ", v.periodogram_xyz, v.model_xyz, v.l1_xyz, v.band_xyz,
+         v.pgram_cross_xyz, v.model_cross_xyz, v.l1_cross_xyz),
+        ("AET", v.periodogram_aet, v.model_aet, v.l1_aet, v.band_aet,
+         v.pgram_cross_aet, v.model_cross_aet, v.l1_cross_aet),
     ]
-    for col, (name, pgram, model, l1, band) in enumerate(columns):
+    for col, (name, pgram, model, l1, band, pgc, modc, l1c) in enumerate(columns):
+        # ── auto-PSDs (rows 0-2) ───────────────────────────────────────────────
         for row in range(3):
             ax = axes[row, col]
-            ax.loglog(
-                v.freq,
-                pgram[:, row],
-                color="0.72",
-                lw=0.5,
-                alpha=0.8,
-                label="Periodogram",
-            )
+            ax.loglog(v.freq, pgram[:, row], color="0.72", lw=0.5, alpha=0.8,
+                      label="Periodogram")
             if band is not None:
                 pct = int(round(100 * v.credible_level))
-                ax.fill_between(
-                    v.freq,
-                    band[:, row, 0],
-                    band[:, row, 1],
-                    color="C0",
-                    alpha=0.25,
-                    lw=0,
-                    label=f"{pct}% credible",
-                )
+                ax.fill_between(v.freq, band[:, row, 0], band[:, row, 1],
+                                color="C0", alpha=0.25, lw=0, label=f"{pct}% credible")
             ax.loglog(v.freq, model[:, row], color="C0", lw=1.8, label=model_label)
-            ax.loglog(
-                v.freq,
-                l1[:, row],
-                color="red",
-                lw=1.4,
-                ls="--",
-                label="L1 noise estimate",
-            )
+            ax.loglog(v.freq, l1[:, row], color="red", lw=1.4, ls="--",
+                      label="L1 noise estimate")
             ax.set_ylabel(f"TDI-{name[row]} PSD [Hz$^{{-1}}$]")
+            ax.set_xlim(v.science_band)
+            ax.grid(True, which="both", alpha=0.3)
+        # ── cross-spectra (rows 3-5): |Re| and |Im| ────────────────────────────
+        for k in range(3):
+            ax = axes[3 + k, col]
+            ax.loglog(v.freq, np.abs(pgc[:, k]), color="0.72", lw=0.5, alpha=0.8,
+                      label="Periodogram |cross|")
+            ax.loglog(v.freq, np.abs(modc[:, k].real), color="C0", lw=1.6,
+                      label="Model |Re|")
+            ax.loglog(v.freq, np.abs(modc[:, k].imag), color="C0", lw=1.6, ls=":",
+                      label="Model |Im|")
+            ax.loglog(v.freq, np.abs(l1c[:, k]), color="red", lw=1.2, ls="--",
+                      label="L1 |cross|")
+            ax.set_ylabel(f"{_CROSS_LABELS[name][k]} CSD [Hz$^{{-1}}$]")
             ax.set_xlim(v.science_band)
             ax.grid(True, which="both", alpha=0.3)
         axes[0, col].set_title(f"{name} channels")
         axes[-1, col].set_xlabel("Frequency [Hz]")
     axes[0, 0].legend(fontsize=8, loc="upper right")
+    axes[3, 0].legend(fontsize=8, loc="upper right")
 
     fig.tight_layout()
     return fig
