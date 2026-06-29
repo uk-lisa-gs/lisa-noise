@@ -62,10 +62,11 @@ class Inference:
         log_likelihood: Any,
         bounds: tuple[np.ndarray, np.ndarray],
         param_names: list[str] | None = None,
+        x0: np.ndarray | None = None,
     ) -> InferenceData:
         """Run inference for the configured method."""
         if self.method == "mle":
-            return self._run_mle(log_likelihood, bounds, param_names)
+            return self._run_mle(log_likelihood, bounds, param_names, x0)
         if self.method == "mcmc":
             return self._run_sampler(log_likelihood, bounds, param_names)
         raise ValueError(
@@ -87,17 +88,29 @@ class Inference:
         log_likelihood: Any,
         bounds: tuple[np.ndarray, np.ndarray],
         param_names: list[str] | None,
+        x0: np.ndarray | None = None,
     ) -> InferenceData:
-        """Run MLE optimisation and return ``InferenceData``."""
-        from lisa_noise.inference.mle import find_mle_zoom
+        """Run MLE optimisation and return ``InferenceData``.
+
+        With a data-driven ``x0`` (e.g. a Welch-anchored start) do one fast
+        normalized-coordinate fit; otherwise fall back to the random multistart.
+        """
+        from lisa_noise.inference.mle import find_mle_normalized, find_mle_zoom
 
         t_start = time.perf_counter()
-        result = find_mle_zoom(
-            log_likelihood,
-            bounds,
-            use_jax=self.use_jax,
-            **self._resolved_options(),
-        )
+        if x0 is not None:
+            opts = self._resolved_options()
+            mle_opts = {k: opts[k] for k in ("maxiter", "tol") if k in opts}
+            result = find_mle_normalized(
+                log_likelihood, x0, bounds, use_jax=self.use_jax, **mle_opts
+            )
+        else:
+            result = find_mle_zoom(
+                log_likelihood,
+                bounds,
+                use_jax=self.use_jax,
+                **self._resolved_options(),
+            )
         runtime_seconds = time.perf_counter() - t_start
         return InferenceData(
             method="mle",

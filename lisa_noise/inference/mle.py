@@ -130,6 +130,53 @@ def find_mle(
     return r
 
 
+def find_mle_normalized(
+    log_likelihood_fn: Callable,
+    x0: np.ndarray,
+    bounds: Bounds,
+    use_jax: bool = False,
+    maxiter: int = 5000,
+    tol: float = 1e-12,
+) -> MLEResult:
+    """Single-start MLE from ``x0`` in normalized ``[0, 1]`` coordinates.
+
+    Maps each parameter to ``[0, 1]`` via its bounds and rescales the objective
+    to ~O(100), so L-BFGS-B stays well-conditioned even when the likelihood is
+    large-magnitude and the parameters span many orders of magnitude in scale.
+    Meant for a data-driven start (e.g. a Welch-anchored ``x0``) — one fast fit
+    instead of the random multistart of :func:`find_mle_zoom`.
+    """
+    lb = np.asarray(bounds[0], dtype=np.float64)
+    ub = np.asarray(bounds[1], dtype=np.float64)
+    span = ub - lb
+    div = np.where(span > 0, span, 1.0)  # avoid 0/0 for frozen params
+    objective, provides_grad = _make_objective(log_likelihood_fn, use_jax)
+    u0 = np.clip((np.asarray(x0, dtype=np.float64) - lb) / div, 0.0, 1.0)
+
+    out0 = objective(lb + u0 * span)
+    f0 = out0[0] if provides_grad else out0
+    scale = max(abs(float(f0)) / 100.0, 1e-12)
+
+    def objective_u(u):
+        out = objective(lb + u * span)
+        if provides_grad:
+            value, grad = out
+            return value / scale, (np.asarray(grad, dtype=np.float64) * span) / scale
+        return out / scale
+
+    res = scipy.optimize.minimize(
+        objective_u,
+        u0,
+        jac=provides_grad or None,
+        method="L-BFGS-B",
+        bounds=scipy.optimize.Bounds(lb=0.0, ub=1.0),
+        options={"maxiter": maxiter, "ftol": 1e-15, "gtol": tol},
+    )
+    return MLEResult(
+        lb + res.x * span, -float(res.fun) * scale, bool(res.success), int(res.nit)
+    )
+
+
 def find_mle_zoom(
     log_likelihood_fn: Callable,
     bounds: Bounds,

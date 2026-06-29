@@ -220,6 +220,7 @@ class Pipeline:
             log_likelihood=log_likelihood,
             bounds=setup.bounds,
             param_names=setup.param_names,
+            x0=setup.x0,
         )
         logger.info("[segment %d] Inference complete", self.segment_idx)
         return result
