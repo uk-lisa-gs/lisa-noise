@@ -335,19 +335,35 @@ class UnmodelledPipeline(Pipeline):
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
         """Build the unmodelled XYZ model and its free-parameter vector."""
         from lisa_noise.modelled.compute_covariance import _interpolate_ltts
-        from lisa_noise.unmodelled.compute_covariance import (
-            UnmodelledNoiseModel,
-            UnmodelledNoiseModelJax,
+        from lisa_noise.unmodelled import compute_covariance as cc
+        from lisa_noise.unmodelled.prior import (
+            build_bounds,
+            build_bounds_cholesky,
+            welch_psd_estimate,
         )
-        from lisa_noise.unmodelled.prior import build_bounds, welch_psd_estimate
 
         cfg = self.config["unmodelled"]
         knots_cfg = cfg["knots"]
         nulls_cfg = cfg["nulls"]
         knot_prior = knots_cfg["prior"]
+        variant = cfg.get("variant", "direct")
 
         use_jax = self.config["general"].get("use_jax", False)
-        NoiseModel = UnmodelledNoiseModelJax if use_jax else UnmodelledNoiseModel
+        # variant -> (numpy class, jax class, prior builder)
+        variants = {
+            "direct": (cc.UnmodelledNoiseModel, cc.UnmodelledNoiseModelJax, build_bounds),
+            "cholesky": (
+                cc.UnmodelledCholeskyModel,
+                cc.UnmodelledCholeskyModelJax,
+                build_bounds_cholesky,
+            ),
+        }
+        if variant not in variants:
+            raise ValueError(
+                f"Unknown unmodelled variant {variant!r}. Available: {list(variants)}"
+            )
+        numpy_cls, jax_cls, build_prior = variants[variant]
+        NoiseModel = jax_cls if use_jax else numpy_cls
         model = NoiseModel(
             segment.freq,
             float(knots_cfg["minimum"]),
@@ -366,7 +382,7 @@ class UnmodelledPipeline(Pipeline):
                 segment.n_samples,
                 n_average=int(knot_prior.get("welch_n_average", 12)),
             )
-        bounds, x0, param_names = build_bounds(
+        bounds, x0, param_names = build_prior(
             model,
             tuple(knot_prior["knot_asd_amp"]),
             nulls_cfg["prior"],
@@ -391,6 +407,7 @@ class UnmodelledPipeline(Pipeline):
             ltts=np.asarray(ltts),
             output_extras={
                 "model": {
+                    "variant": variant,
                     "minimum": float(knots_cfg["minimum"]),
                     "maximum": float(knots_cfg["maximum"]),
                     "n_knots": int(knots_cfg["n_knots"]),

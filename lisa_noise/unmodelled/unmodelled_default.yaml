@@ -9,6 +9,10 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 unmodelled:
+  # direct   -> fit the 6 covariance entries directly (can go non-PD)
+  # cholesky -> fit the Cholesky factor L, C = L Lᵀ (positive-definite by construction)
+  variant: direct
+
   # ── Science band ──────────────────────────────────────────────────────────────
   science_band:
     f_min: 1.0e-4   # Hz  — lower edge of the frequency band used in the likelihood

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from lisa_noise.unmodelled.compute_covariance import CHANNELS, CROSS
+from lisa_noise.unmodelled.compute_covariance import CHANNELS, CHOL_OFF, CROSS
 
 
 def welch_psd_estimate(data_xyz, delta_t, n_samples, n_average=12):
@@ -75,15 +75,77 @@ def build_bounds(
             x0.append(np.zeros(nk))
             names += [f"{CHANNELS[i]}{CHANNELS[j]}_{part}_{k}" for k in range(nk)]
 
-    # per-channel nulls: one prior block per null (its own f0/Q/amplitude range)
+    nlb, nub, nx0, nnames = _null_blocks(null_priors)
+    lb += nlb
+    ub += nub
+    x0 += nx0
+    names += nnames
+    return (np.concatenate(lb), np.concatenate(ub)), np.concatenate(x0), names
+
+
+def _null_blocks(null_priors):
+    """Per-channel null prior blocks (one (f0, Q, amplitude) block per null)."""
+    lb, ub, x0, names = [], [], [], []
     for ch in CHANNELS:
         for k, null in enumerate(null_priors):
             f0r, qr, ar = null["f0"], null["q"], null["amplitude"]
             lb.append(np.array([f0r[0], qr[0], ar[0]]))
             ub.append(np.array([f0r[1], qr[1], ar[1]]))
-            x0.append(
-                np.array([np.mean(f0r), np.mean(qr), np.mean(ar)])
-            )
+            x0.append(np.array([np.mean(f0r), np.mean(qr), np.mean(ar)]))
             names += [f"{ch}_null{k}_f0", f"{ch}_null{k}_Q", f"{ch}_null{k}_amp"]
+    return lb, ub, x0, names
 
+
+def build_bounds_cholesky(
+    model,
+    asd_range,
+    null_priors,
+    welch_psd=None,
+    freq=None,
+    welch_factor=1000.0,
+    weight_bound=2.0,
+):
+    """Box bounds, x0 and names for the Cholesky model (``C = L L†``).
+
+    Diagonal (log-ASD) knots are uniform over ``[log(asd_min), log(asd_max)]``,
+    or — if ``welch_psd`` is given — ``0.5*log(welch_psd) ± 0.5*log(welch_factor)``
+    (PSD spans ``welch * [1/factor, factor]``). Off-diagonal knots are the
+    dimensionless Cholesky weights, uniform over ``±weight_bound``, started at
+    zero (so x0 is diagonal and PD). Nulls as in :func:`build_bounds`. Returns
+    ``((lb, ub), x0, names)``.
+    """
+    nk = model.n_knot_total
+    asd_min, asd_max = asd_range
+    lb, ub, x0, names = [], [], [], []
+
+    # diagonal log-ASD knots
+    if welch_psd is not None:
+        log_asd = 0.5 * _interp_log_psd(model._knot_freq, freq, welch_psd)
+        half = 0.5 * np.log(welch_factor)
+        for c in range(3):
+            lb.append(log_asd[c] - half)
+            ub.append(log_asd[c] + half)
+            x0.append(log_asd[c])
+    else:
+        lo, hi = np.log(asd_min), np.log(asd_max)
+        for _ in range(3):
+            lb.append(np.full(nk, lo))
+            ub.append(np.full(nk, hi))
+            x0.append(np.full(nk, 0.5 * (lo + hi)))
+    for ch in CHANNELS:
+        names += [f"{ch}{ch}_{i}" for i in range(nk)]
+
+    # off-diagonal Cholesky weights (dimensionless), started at zero
+    for part in ("re", "im"):
+        for (i, j) in CHOL_OFF:
+            lb.append(np.full(nk, -weight_bound))
+            ub.append(np.full(nk, weight_bound))
+            x0.append(np.zeros(nk))
+            names += [f"L{i}{j}_{part}_{k}" for k in range(nk)]
+
+    nlb, nub, nx0, nnames = _null_blocks(null_priors)
+    lb += nlb
+    ub += nub
+    x0 += nx0
+    names += nnames
     return (np.concatenate(lb), np.concatenate(ub)), np.concatenate(x0), names
