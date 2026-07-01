@@ -6,8 +6,8 @@ import numpy as np
 from lisa_noise.unmodelled.compute_covariance import CHANNELS, CHOL_OFF, CROSS
 
 
-def welch_psd_estimate(data_xyz, delta_t, n_samples, n_average=12):
-    """Welch-style per-channel PSD (variance-reduced periodogram), shape (Nf, 3)."""
+def smooth_psd_estimate(data_xyz, delta_t, n_samples, n_average=12):
+    """Per-channel PSD: single-segment periodogram, moving-average smoothed, (Nf, 3)."""
     psd_fac = 2.0 * delta_t / n_samples
     periodogram = np.abs(np.asarray(data_xyz)) ** 2 * psd_fac
     kernel = np.ones(int(n_average)) / int(n_average)
@@ -28,58 +28,96 @@ def _interp_log_psd(knot_freq, freq, psd_xyz):
     )
 
 
+def _diagonal_blocks(
+    model, asd_range, welch_psd, freq, welch_factor, nulls, f_star_range, *, log_asd
+):
+    """Shared "Welch" (smoothing) process for the diagonal auto knots (used by every variant).
+    """
+    nk = model.n_knot_total
+    asd_min, asd_max = asd_range
+    s = 0.5 if log_asd else 1.0
+    lb, ub, x0 = [], [], []
+    cross_ref = None
+    if welch_psd is not None:
+        log_psd = _interp_log_psd(model._knot_freq, freq, welch_psd)
+        detrend = 0.0
+        if nulls == "trig":
+            # subtract the sin² the Welch estimate already carries (env² in PSD)
+            f_star0 = float(np.mean(f_star_range))
+            env = np.abs(np.sin(np.pi * model._knot_freq / f_star0))
+            detrend = 2.0 * np.log(np.maximum(env, 0.1))
+        base = s * (log_psd - detrend)
+        half = s * np.log(welch_factor)
+        for c in range(3):
+            lb.append(base[c] - half)
+            ub.append(base[c] + half)
+            x0.append(base[c])
+        cross_ref = log_psd  # auto ≈ welch at anchor -> cross scale = sqrt(welch_i welch_j)
+    else:
+        lo, hi = (
+            (np.log(asd_min), np.log(asd_max)) if log_asd
+            else (2.0 * np.log(asd_min), 2.0 * np.log(asd_max))
+        )
+        for _ in range(3):
+            lb.append(np.full(nk, lo))
+            ub.append(np.full(nk, hi))
+            x0.append(np.full(nk, 0.5 * (lo + hi)))
+    names = [f"{ch}{ch}_{i}" for ch in CHANNELS for i in range(nk)]
+    return lb, ub, x0, names, cross_ref
+
+
+def _append_null_block(lb, ub, x0, names, nulls, null_priors, f_star_range):
+    """Append the shared null-parameter block in place (trig ``f*`` or Lorentzians)."""
+    if nulls == "trig":
+        lb.append(np.array([f_star_range[0]]))
+        ub.append(np.array([f_star_range[1]]))
+        x0.append(np.array([float(np.mean(f_star_range))]))
+        names += ["f_star"]
+    else:
+        nlb, nub, nx0, nnames = _null_blocks(null_priors)
+        lb += nlb
+        ub += nub
+        x0 += nx0
+        names += nnames
+
+
 def build_bounds(
     model,
     asd_range,
-    null_priors,
+    null_priors=None,
+    f_star_range=None,
     welch_psd=None,
     freq=None,
     welch_factor=1000.0,
 ):
-    """Box bounds, x0 and names for the unmodelled model.
-
-    Diagonal knots are uniform over ``[2*log(asd_min), 2*log(asd_max)]``, or — if
-    ``welch_psd`` is given — ``log(welch_psd) ± log(welch_factor)`` centred on the
-    data. Cross real/imag knots are uniform ``±asd_max²`` (started at zero).
-    ``null_priors`` is one ``{f0, q, amplitude}`` block per null (applied to every
-    channel). Returns ``((lb, ub), x0, names)``.
+    """Box bounds, x0 and names for the direct unmodelled model.
     """
     nk = model.n_knot_total
-    asd_min, asd_max = asd_range
-    psd_lo, psd_hi = 2.0 * np.log(asd_min), 2.0 * np.log(asd_max)
-    cross_max = float(np.exp(psd_hi))
+    _, asd_max = asd_range
+    cross_max = float(asd_max ** 2)
+    nulls = getattr(model, "_nulls", "lorentzian")
 
-    lb, ub, x0, names = [], [], [], []
+    lb, ub, x0, names, cross_ref = _diagonal_blocks(
+        model, asd_range, welch_psd, freq, welch_factor, nulls, f_star_range,
+        log_asd=False,
+    )
 
-    # diagonal auto-PSD knots
-    if welch_psd is not None:
-        log_psd = _interp_log_psd(model._knot_freq, freq, welch_psd)
-        half = np.log(welch_factor)
-        for c in range(3):
-            lb.append(log_psd[c] - half)
-            ub.append(log_psd[c] + half)
-            x0.append(log_psd[c])
+    if cross_ref is not None:
+        cross_scale = {
+            (i, j): welch_factor * np.exp(0.5 * (cross_ref[i] + cross_ref[j]))
+            for (i, j) in CROSS
+        }
     else:
-        for _ in range(3):
-            lb.append(np.full(nk, psd_lo))
-            ub.append(np.full(nk, psd_hi))
-            x0.append(np.full(nk, 0.5 * (psd_lo + psd_hi)))
-    for ch in CHANNELS:
-        names += [f"{ch}{ch}_{i}" for i in range(nk)]
-
-    # cross-spectrum real then imag knots (started at zero)
-    for part in ("re", "im"):
+        cross_scale = {(i, j): np.full(nk, cross_max) for (i, j) in CROSS}
+    parts = ("re", "im") if getattr(model, "_fit_imag", True) else ("re",)
+    for part in parts:
         for (i, j) in CROSS:
-            lb.append(np.full(nk, -cross_max))
-            ub.append(np.full(nk, cross_max))
+            lb.append(-cross_scale[(i, j)])
+            ub.append(cross_scale[(i, j)])
             x0.append(np.zeros(nk))
             names += [f"{CHANNELS[i]}{CHANNELS[j]}_{part}_{k}" for k in range(nk)]
 
-    nlb, nub, nx0, nnames = _null_blocks(null_priors)
-    lb += nlb
-    ub += nub
-    x0 += nx0
-    names += nnames
+    _append_null_block(lb, ub, x0, names, nulls, null_priors, f_star_range)
     return (np.concatenate(lb), np.concatenate(ub)), np.concatenate(x0), names
 
 
@@ -99,53 +137,34 @@ def _null_blocks(null_priors):
 def build_bounds_cholesky(
     model,
     asd_range,
-    null_priors,
+    null_priors=None,
+    f_star_range=None,
     welch_psd=None,
     freq=None,
     welch_factor=1000.0,
     weight_bound=2.0,
 ):
     """Box bounds, x0 and names for the Cholesky model (``C = L L†``).
-
-    Diagonal (log-ASD) knots are uniform over ``[log(asd_min), log(asd_max)]``,
-    or — if ``welch_psd`` is given — ``0.5*log(welch_psd) ± 0.5*log(welch_factor)``
-    (PSD spans ``welch * [1/factor, factor]``). Off-diagonal knots are the
-    dimensionless Cholesky weights, uniform over ``±weight_bound``, started at
-    zero (so x0 is diagonal and PD). Nulls as in :func:`build_bounds`. Returns
-    ``((lb, ub), x0, names)``.
     """
     nk = model.n_knot_total
-    asd_min, asd_max = asd_range
-    lb, ub, x0, names = [], [], [], []
+    nulls = getattr(model, "_nulls", "lorentzian")
 
-    # diagonal log-ASD knots
-    if welch_psd is not None:
-        log_asd = 0.5 * _interp_log_psd(model._knot_freq, freq, welch_psd)
-        half = 0.5 * np.log(welch_factor)
-        for c in range(3):
-            lb.append(log_asd[c] - half)
-            ub.append(log_asd[c] + half)
-            x0.append(log_asd[c])
-    else:
-        lo, hi = np.log(asd_min), np.log(asd_max)
-        for _ in range(3):
-            lb.append(np.full(nk, lo))
-            ub.append(np.full(nk, hi))
-            x0.append(np.full(nk, 0.5 * (lo + hi)))
-    for ch in CHANNELS:
-        names += [f"{ch}{ch}_{i}" for i in range(nk)]
+    # diagonal log-ASD knots (Cholesky factor; C_ii = exp(2·diag)·notch) — same
+    # Welch process as the other variants, with the log-ASD (½) scaling.
+    lb, ub, x0, names, _ = _diagonal_blocks(
+        model, asd_range, welch_psd, freq, welch_factor, nulls, f_star_range,
+        log_asd=True,
+    )
 
-    # off-diagonal Cholesky weights (dimensionless), started at zero
-    for part in ("re", "im"):
+    # off-diagonal Cholesky weights (dimensionless), started at zero; imag is
+    # dropped entirely when the model is not fitting imaginary parts.
+    parts = ("re", "im") if getattr(model, "_fit_imag", True) else ("re",)
+    for part in parts:
         for (i, j) in CHOL_OFF:
             lb.append(np.full(nk, -weight_bound))
             ub.append(np.full(nk, weight_bound))
             x0.append(np.zeros(nk))
             names += [f"L{i}{j}_{part}_{k}" for k in range(nk)]
 
-    nlb, nub, nx0, nnames = _null_blocks(null_priors)
-    lb += nlb
-    ub += nub
-    x0 += nx0
-    names += nnames
+    _append_null_block(lb, ub, x0, names, nulls, null_priors, f_star_range)
     return (np.concatenate(lb), np.concatenate(ub)), np.concatenate(x0), names
