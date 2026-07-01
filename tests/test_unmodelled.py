@@ -5,7 +5,7 @@ from lisa_noise.unmodelled.compute_covariance import (
     UnmodelledNoiseModel,
     covariance_from_result,
 )
-from lisa_noise.unmodelled.prior import build_bounds, welch_psd_estimate
+from lisa_noise.unmodelled.prior import build_bounds, smooth_psd_estimate
 
 # Per-null uniform prior blocks (f0, Q, amplitude), distinct frequency ranges.
 NULL_PRIORS = [
@@ -104,9 +104,9 @@ class TestBuildBounds:
         assert f0s[0] != f0s[1]  # nulls placed at their own frequency ranges
 
 
-def test_welch_psd_estimate_shape(science_freq):
+def test_smooth_psd_estimate_shape(science_freq):
     data = np.ones((len(science_freq), 3)) + 1j * np.ones((len(science_freq), 3))
-    psd = welch_psd_estimate(data, delta_t=5.0, n_samples=1000)
+    psd = smooth_psd_estimate(data, delta_t=5.0, n_samples=1000)
     assert psd.shape == (len(science_freq), 3)
     assert np.all(psd > 0)
 

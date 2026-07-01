@@ -9,9 +9,14 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 unmodelled:
-  # direct   -> fit the 6 covariance entries directly (can go non-PD)
-  # cholesky -> fit the Cholesky factor L, C = L Lᵀ (positive-definite by construction)
+  # direct       -> fit the 6 covariance entries directly (can go non-PD)
+  # cholesky     -> fit the Cholesky factor L, C = L Lᵀ (positive-definite by construction)
   variant: direct
+
+  # fit_imag: true  -> fit complex off-diagonals (real + imaginary splines)
+  #           false -> off-diagonals are purely real (C = re + 0j); the imaginary
+  #                    knot block is dropped from the parameter vector entirely.
+  fit_imag: true
 
   # ── Science band ──────────────────────────────────────────────────────────────
   science_band:
@@ -33,12 +38,14 @@ unmodelled:
       welch: false
       welch_factor: 1000.0
 
-  # ── Per-channel nulls ─────────────────────────────────────────────────────────
-  # One inverted-Lorentzian (f0, Q, amplitude) per block, applied to every channel
-  # (X, Y, Z) and combined as the product in each cross-spectrum. amplitude is the
-  # fractional notch depth (in [0, 1)). The number of nulls is the list length.
+  # ── Nulls ─────────────────────────────────────────────────────────────────────
   nulls:
-    prior:
+    # lorentzian -> one inverted-Lorentzian (f0, Q, amplitude) per `prior` block,
+    #               applied per channel and combined as the product in each cross.
+    # trig       -> a single floating null frequency f* (cholesky variant only):
+    #               sin² envelope on the auto-PSDs, cos sign-flip on the cross.
+    type: lorentzian
+    prior:                       # used when type: lorentzian
       - f0:        [2.0e-2, 4.0e-2]
         q:         [0.5, 5.0]
         amplitude: [0.0, 0.95]
@@ -48,3 +55,4 @@ unmodelled:
       - f0:        [8.0e-2, 1.0e-1]
         q:         [0.5, 5.0]
         amplitude: [0.0, 0.95]
+    f_star: [4.0e-2, 8.0e-2]      # used when type: trig (Hz; nulls at n·f*)
