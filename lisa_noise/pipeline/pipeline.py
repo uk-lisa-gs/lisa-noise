@@ -220,7 +220,6 @@ class Pipeline:
             log_likelihood=log_likelihood,
             bounds=setup.bounds,
             param_names=setup.param_names,
-            x0=setup.x0,
         )
         logger.info("[segment %d] Inference complete", self.segment_idx)
         return result
@@ -340,7 +339,7 @@ class UnmodelledPipeline(Pipeline):
         from lisa_noise.unmodelled.prior import (
             build_bounds,
             build_bounds_cholesky,
-            welch_psd_estimate,
+            smooth_psd_estimate,
         )
 
         cfg = self.config["unmodelled"]
@@ -348,9 +347,10 @@ class UnmodelledPipeline(Pipeline):
         nulls_cfg = cfg["nulls"]
         knot_prior = knots_cfg["prior"]
         variant = cfg.get("variant", "direct")
+        nulls_type = nulls_cfg.get("type", "lorentzian")
+        fit_imag = bool(cfg.get("fit_imag", True))
 
         use_jax = self.config["general"].get("use_jax", False)
-        # variant -> (numpy class, jax class, prior builder)
         variants = {
             "direct": (cc.UnmodelledNoiseModel, cc.UnmodelledNoiseModelJax, build_bounds),
             "cholesky": (
@@ -365,31 +365,38 @@ class UnmodelledPipeline(Pipeline):
             )
         numpy_cls, jax_cls, build_prior = variants[variant]
         NoiseModel = jax_cls if use_jax else numpy_cls
+        n_lorentz = len(nulls_cfg.get("prior", []))
         model = NoiseModel(
             segment.freq,
             float(knots_cfg["minimum"]),
             float(knots_cfg["maximum"]),
             n_knots=int(knots_cfg["n_knots"]),
             n_ghosts=int(knots_cfg["n_ghosts"]),
-            n_lorentz=len(nulls_cfg["prior"]),
+            n_lorentz=n_lorentz,
+            nulls=nulls_type,
+            fit_imag=fit_imag,
         )
 
-        # Diagonal knots are anchored on the Welch PSD when requested, else broad.
+        # Diagonal knots are anchored on the smoothed PSD when requested, else broad.
         welch_psd = None
         if knot_prior.get("welch", False):
-            welch_psd = welch_psd_estimate(
+            welch_psd = smooth_psd_estimate(
                 segment.data_xyz,
                 segment.delta_t,
                 segment.n_samples,
                 n_average=int(knot_prior.get("welch_n_average", 12)),
             )
-        bounds, x0, param_names = build_prior(
-            model,
-            tuple(knot_prior["knot_asd_amp"]),
-            nulls_cfg["prior"],
+        prior_kwargs = dict(
             welch_psd=welch_psd,
             freq=segment.freq,
-            welch_factor=float(knot_prior.get("welch_factor", 1000.0)),
+            welch_factor=float(knot_prior.get("welch_factor", 100.0)),
+        )
+        if nulls_type == "trig":
+            prior_kwargs["f_star_range"] = tuple(nulls_cfg["f_star"])
+        else:
+            prior_kwargs["null_priors"] = nulls_cfg["prior"]
+        bounds, x0, param_names = build_prior(
+            model, tuple(knot_prior["knot_asd_amp"]), **prior_kwargs
         )
 
         # Geometry isn't used by the model; the LTTs are recorded only for the
@@ -409,11 +416,13 @@ class UnmodelledPipeline(Pipeline):
             output_extras={
                 "model": {
                     "variant": variant,
+                    "nulls": nulls_type,
+                    "fit_imag": fit_imag,
                     "minimum": float(knots_cfg["minimum"]),
                     "maximum": float(knots_cfg["maximum"]),
                     "n_knots": int(knots_cfg["n_knots"]),
                     "n_ghosts": int(knots_cfg["n_ghosts"]),
-                    "n_lorentz": len(nulls_cfg["prior"]),
+                    "n_lorentz": n_lorentz,
                 }
             },
         )
