@@ -560,7 +560,12 @@ class TestBuildSlurm:
         for name in ("run.sbatch", "collect.sbatch"):
             text = (self._submit_dir(slurm_cfg) / name).read_text()
             module = text.index("module load cuda\nexport FOO=1\n")
-            assert text.index("set -eo pipefail") < module < text.index("set -u") < text.index("exec ")
+            assert (
+                text.index("set -eo pipefail")
+                < module
+                < text.index("set -u")
+                < text.index("exec ")
+            )
 
     def test_array_covers_segments_with_cap(self, cfg_path, slurm_cfg):
         from lisa_noise.cli.schedulers import build_slurm
