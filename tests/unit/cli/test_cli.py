@@ -511,6 +511,7 @@ def slurm_cfg(cfg_path):
         time="01:00:00",
         max_concurrent=10,
         extra_args=["--gres=gpu:1"],
+        setup=["module load cuda", "export FOO=1"],
     )
     return cfg
 
@@ -551,6 +552,15 @@ class TestBuildSlurm:
         submit_dir = self._submit_dir(slurm_cfg)
         for name in ("run.sbatch", "collect.sbatch", "submit.sh"):
             assert (submit_dir / name).exists()
+
+    def test_setup_runs_before_command(self, cfg_path, slurm_cfg):
+        from lisa_noise.cli.schedulers import build_slurm
+
+        build_slurm(slurm_cfg, cfg_path, n_segments=2, submit=False)
+        for name in ("run.sbatch", "collect.sbatch"):
+            text = (self._submit_dir(slurm_cfg) / name).read_text()
+            module = text.index("module load cuda\nexport FOO=1\n")
+            assert text.index("set -eo pipefail") < module < text.index("set -u") < text.index("exec ")
 
     def test_array_covers_segments_with_cap(self, cfg_path, slurm_cfg):
         from lisa_noise.cli.schedulers import build_slurm

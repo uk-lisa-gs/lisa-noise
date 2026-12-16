@@ -174,9 +174,17 @@ def _sbatch_header(spec: JobSpec, job_name: str, log_name: str) -> list[str]:
     return lines
 
 
-def _write_script(path: Path, header: list[str], command: str) -> None:
+def _write_script(
+    path: Path, header: list[str], command: str, setup: list[str] | None = None
+) -> None:
+    """Write a batch script: header, the ``setup`` lines, then ``command``.
+
+    The setup lines (e.g. ``module load ...``) run with errors fatal but before
+    ``set -u``, since cluster environment scripts often read unset variables.
+    """
+    body = "set -eo pipefail\n" + "".join(f"{line}\n" for line in setup or [])
     path.write_text(
-        "#!/bin/bash\n" + "\n".join(header) + "\nset -euo pipefail\n" + command + "\n",
+        "#!/bin/bash\n" + "\n".join(header) + "\n" + body + "set -u\n" + command + "\n",
         encoding="utf-8",
     )
     path.chmod(0o755)
@@ -203,6 +211,7 @@ def build_slurm(
     if max_concurrent > 0:
         array += f"%{max_concurrent}"
     executable = shlex.quote(spec.executable)
+    setup = [str(line) for line in spec.scheduler_cfg.get("setup") or []]
     config_arg = shlex.quote(str(spec.config_path))
 
     run_script = spec.submit_dir / "run.sbatch"
@@ -211,12 +220,14 @@ def build_slurm(
         _sbatch_header(spec, "lisa-noise-run", "run_%A_%a.out")
         + [f"#SBATCH --array={array}"],
         f'exec {executable} run --config {config_arg} --segment "$SLURM_ARRAY_TASK_ID"',
+        setup,
     )
     collect_script = spec.submit_dir / "collect.sbatch"
     _write_script(
         collect_script,
         _sbatch_header(spec, "lisa-noise-collect", "collect_%j.out"),
         f"exec {executable} collect --config {config_arg}",
+        setup,
     )
     submit_script = spec.submit_dir / "submit.sh"
     submit_script.write_text(

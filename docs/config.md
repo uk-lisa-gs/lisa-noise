@@ -67,6 +67,7 @@ Relative paths are taken relative to the configuration file.
 | `time` | `""` | Time limit per job (`--time`), e.g. `"02:00:00"`. |
 | `max_concurrent` | `0` | Most segment tasks running at once (array `%N`); `0` sets no cap. |
 | `extra_args` | `[]` | Further `sbatch` options for every job, e.g. `["--gres=gpu:1"]`. |
+| `setup` | `[]` | Shell lines each job runs before `lisa-noise-pipe`, e.g. `["module load cuda"]`. |
 
 ## `modelled`
 
