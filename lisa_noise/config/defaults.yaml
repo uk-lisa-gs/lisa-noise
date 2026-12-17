@@ -36,7 +36,7 @@ condor:
   request_memory: "4 GB"
   request_cpus: 1
   accounting_tag: ""   # optional HTCondor accounting group, e.g. group.user.project
-  environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable
+  environment_path: "" # optional bin directory containing lisa-noise-pipe, e.g. /path/to/env/bin; empty uses the one on the PATH
 
 slurm:
   request_memory: "4 GB"
@@ -44,4 +44,4 @@ slurm:
   accounting_tag: ""   # optional Slurm account, passed as --account
   partition: ""        # optional partition; empty uses the cluster's default
   time_limit: ""       # optional limit per job, e.g. "2-00:00:00" (quoted); empty uses the cluster's default
-  environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable
+  environment_path: "" # optional bin directory containing lisa-noise-pipe, e.g. /path/to/env/bin; empty uses the one on the PATH
