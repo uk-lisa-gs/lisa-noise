@@ -25,7 +25,10 @@ inference:
   mcmc:               # options for the eryn parallel-tempered sampler (run_sampler)
     nwalkers:  40     # walkers per temperature
     ntemps:    3      # parallel-tempering temperatures
-    nsteps:    6000   # MCMC steps (no burn-in; thin post-hoc if needed)
+    nsteps:    6000   # MCMC steps kept after burn-in
+    burn:      0      # steps discarded before the nsteps that are kept
+    thin:      1      # keep every thin-th step
+    n_processes: 1    # CPUs used by each job; set request_cpus to the same number
     seed:      42     # RNG seed for reproducible starts
 
 
@@ -39,4 +42,6 @@ slurm:
   request_memory: "4 GB"
   request_cpus: 1
   accounting_tag: ""   # optional Slurm account, passed as --account
+  partition: ""        # optional partition; empty uses the cluster's default
+  time_limit: ""       # optional limit per job, e.g. "2-00:00:00" (quoted); empty uses the cluster's default
   environment_path: "" # optional path to /path/to/project or /path/to/project/.venv used to set executable

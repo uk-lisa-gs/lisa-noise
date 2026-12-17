@@ -1,0 +1,45 @@
+# Step 2: fit the AE, AT and ET cross terms, one job per pair, with the PSDs
+# fixed to the posterior median of step 1 (blocked_config.yaml), which must have
+# finished.
+#
+#   lisa-noise-pipe run --config cross_config.yaml --segment 0 --pair AE
+#   lisa-noise-pipe submit --config cross_config.yaml --scheduler condor --submit
+#
+# The basis, processing, science band, knots and Lorentzians are those of step 1.
+
+general:
+  model: "unmodelled"
+  n_segments: "all"
+  input_file: "/path/to/processed_segments.h5"
+  output_directory: "/path/to/output_directory/cross"
+
+inference:
+  method: "mcmc"
+  mcmc:
+    nwalkers: 800
+    ntemps: 8
+    nsteps: 2000
+    burn: 1000
+    thin: 10       # 160,000 samples are kept
+
+condor:
+  request_memory: "8 GB"
+  request_cpus: 1
+  accounting_tag: "lisa"
+  environment_path: "/path/to/env/bin"
+
+# Used instead of the condor section with --scheduler slurm
+slurm:
+  request_memory: "8 GB"
+  request_cpus: 1            # the same as inference.mcmc.n_processes (default 1)
+  accounting_tag: ""         # account to charge, if your cluster needs one
+  partition: ""              # empty: the default partition of the cluster
+  time_limit: "2-00:00:00"   # days-hours:minutes:seconds, for each job
+  environment_path: "/path/to/env/bin"
+
+unmodelled:
+  blocked: false
+  cross_from: "/path/to/output_directory/blocked"   # output_directory of step 1
+
+  priors:
+    coherency: [-5.0, 5.0]
