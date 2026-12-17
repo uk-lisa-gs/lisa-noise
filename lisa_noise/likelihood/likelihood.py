@@ -188,3 +188,106 @@ def log_likelihood_from_data_cov(
     fallback = xp.asarray(-1e300, dtype=xp.asarray(logl).dtype)
     logl = xp.where(xp.isnan(logl) | xp.isinf(logl), fallback, logl)
     return xp.real(logl)
+
+
+def log_likelihood_diagonal(
+    parameters: Any,
+    frequency_array: Array,
+    data: Array,
+    model: Callable[[Array, Any], Array],
+    N: int,
+    delta_t: float,
+    xp: Any = np,
+) -> float:
+    """Whittle log-likelihood of a single channel (a leading-diagonal term).
+
+    The 1x1 case of :func:`log_likelihood`, with the same normalisation.
+
+    Parameters
+    ----------
+    parameters : Any
+        Model parameters passed to ``model``.
+    frequency_array : Array
+        Frequencies passed to ``model``, shape (N_f,).
+    data : Array
+        Complex frequency-domain data of the channel, shape (N_f,).
+    model : Callable[[Array, Any], Array]
+        Returns the one-sided PSD as ``model(frequency_array, parameters)``,
+        shape (N_f,).
+    N : int
+        Number of time-domain samples used to produce ``data``.
+    delta_t : float
+        Time-domain sampling interval in seconds.
+    xp : module, optional
+        Array module (numpy or jax.numpy). Defaults to numpy.
+
+    Returns
+    -------
+    float
+        Log-likelihood value. Returns -1e300 if NaN or Inf.
+    """
+    with np.errstate(all="ignore"):
+        psd_norm = model(frequency_array, parameters) / delta_t
+        quad = xp.abs(data) ** 2 / psd_norm
+        logl = -xp.sum(xp.log(psd_norm)) - (2.0 / N) * xp.sum(quad)
+    if xp is not np:
+        return xp.where(xp.isfinite(logl), logl, -1e300)
+    return float(logl) if np.isfinite(logl) else -1e300
+
+
+def log_likelihood_cross(
+    parameters: Any,
+    frequency_array: Array,
+    data: Array,
+    psd_i: Array,
+    psd_j: Array,
+    model: Callable[[Array, Any], Array],
+    N: int,
+    delta_t: float,
+    xp: Any = np,
+) -> float:
+    """Whittle log-likelihood of one cross-spectrum, with the auto-PSDs fixed.
+
+    The 2x2 case of :func:`log_likelihood`, with ``S_ij = sqrt(S_i S_j) rho``.
+
+    Parameters
+    ----------
+    parameters : Any
+        Model parameters passed to ``model``.
+    frequency_array : Array
+        Frequencies passed to ``model``, shape (N_f,).
+    data : Array
+        Complex frequency-domain data of channels i and j, shape (N_f, 2).
+    psd_i, psd_j : Array
+        Fixed one-sided PSDs of channels i and j, shape (N_f,).
+    model : Callable[[Array, Any], Array]
+        Returns the complex coherency as ``model(frequency_array,
+        parameters)``, shape (N_f,), with modulus below 1.
+    N : int
+        Number of time-domain samples used to produce ``data``.
+    delta_t : float
+        Time-domain sampling interval in seconds.
+    xp : module, optional
+        Array module (numpy or jax.numpy). Defaults to numpy.
+
+    Returns
+    -------
+    float
+        Log-likelihood value. Returns -1e300 if NaN or Inf.
+    """
+    with np.errstate(all="ignore"):
+        rho = model(frequency_array, parameters)
+        norm_i, norm_j = psd_i / delta_t, psd_j / delta_t
+        white_i = data[:, 0] / xp.sqrt(norm_i)
+        white_j = data[:, 1] / xp.sqrt(norm_j)
+        det_rho = 1.0 - xp.abs(rho) ** 2
+        quad = (
+            xp.abs(white_i) ** 2
+            + xp.abs(white_j) ** 2
+            - 2.0 * xp.real(xp.conj(rho) * white_i * xp.conj(white_j))
+        ) / det_rho
+        log_det = xp.log(norm_i) + xp.log(norm_j) + xp.log(det_rho)
+        logl = -xp.sum(log_det) - (2.0 / N) * xp.sum(quad)
+    if xp is not np:
+        return xp.where(xp.isfinite(logl), logl, -1e300)
+    return float(logl) if np.isfinite(logl) else -1e300

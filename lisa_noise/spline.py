@@ -1,7 +1,7 @@
 # Licensed under an apache style license -- see LICENSE.md
 
 import numpy as np
-from scipy.interpolate import CubicSpline, interp1d
+from scipy.interpolate import Akima1DInterpolator, CubicSpline, interp1d
 
 
 def knots(
@@ -135,6 +135,8 @@ def spline(frequency_array, data, knots, bounds=None, kind="cubic", **kwargs):
         if kind == "cubic":
             # Cubic Spline is faster than interp1d so call directly
             cs = CubicSpline(knots, data)
+        elif kind == "akima":
+            cs = Akima1DInterpolator(knots, data)
         else:
             cs = interp1d(knots, data, kind=kind, **kwargs)
     except Exception as e:
@@ -153,6 +155,8 @@ def spline_plus_inverse_lorentzian(
     smoothing_poly=2,
     alpha=0.7,
     log=True,
+    quartic_freq=None,
+    quartic_tol=0.0,
 ):
     """Evaluate a spline plus a series of inverse lorentzians that fits the
     provided data. By default a cubic spline is used.
@@ -181,6 +185,12 @@ def spline_plus_inverse_lorentzian(
         lorentzians to the base spline
     log: bool, optional
         If True, return the log of the spline plus lorentzian
+    quartic_freq: float, optional
+        Lorentzians whose central frequency is within quartic_tol of this
+        frequency use a quartic rather than a quadratic shape. Default None,
+        i.e. every lorentzian is quadratic
+    quartic_tol: float, optional
+        Tolerance in Hz on quartic_freq. Default 0
     """
     from lisa_noise.unmodelled.lorentzian import _lorentzian_shape
 
@@ -216,7 +226,10 @@ def spline_plus_inverse_lorentzian(
         baseline = base[active_mask]
         if log:
             baseline = np.exp(baseline)
-        denominator = _lorentzian_shape(frequency_array[active_mask], f0, Q)
+        quartic = quartic_freq is not None and abs(f0 - quartic_freq) <= quartic_tol
+        denominator = _lorentzian_shape(
+            frequency_array[active_mask], f0, Q, power=4 if quartic else 2
+        )
         depth = baseline - min_val
         dip = depth / denominator
 

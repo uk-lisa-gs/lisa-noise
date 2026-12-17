@@ -27,20 +27,29 @@ requires-python = ">=3.12"
 dependencies = [
 	"eryn",
 	"h5py",
-	"mojito",
-	"mojito-processor",
 	"matplotlib",
 	"numpy >=1.15.4",
 	"scipy >=1.8.0",
 	"omegaconf>=2.3.0",
 	"corner>=2.2.3",
 	"pycondor>=0.6.1",
-	"segwo>=1.2.0",
-	"pytdi",
-	"jax>=0.10.0",
 ]
 
 [project.optional-dependencies]
+mojito = [
+	"mojito",
+	"mojito-processor",
+]
+modelled = [
+	"segwo>=1.2.0",
+	"pytdi",
+]
+# For general.use_jax: true, with either model
+jax = [
+	"jax>=0.10.0",
+]
+# The unmodelled pipeline only needs the common dependencies
+unmodelled = []
 extras = [
         "bilby",
         "pycbc"
@@ -53,6 +62,7 @@ docs = [
         "sphinx-autoapi",
 ]
 dev = [
+	"lisa-noise[modelled,unmodelled,jax]",
 	"pre-commit",
 	"pytest",
 	"pytest-cov",

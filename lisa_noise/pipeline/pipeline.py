@@ -40,6 +40,8 @@ class SetupData:
         What is stored as ``PipelineResult.geometry``.
     output_extras
         What is stored as ``PipelineResult.extras``.
+    start_bounds
+        Box the MCMC walkers start in, if narrower than ``bounds``.
     """
 
     model_name: str
@@ -51,6 +53,7 @@ class SetupData:
     mask: np.ndarray | None = None
     geometry: dict[str, Any] = field(default_factory=dict)
     output_extras: dict[str, Any] = field(default_factory=dict)
+    start_bounds: tuple[np.ndarray, np.ndarray] | None = None
 
 
 # ── Stage helpers (pure functions; inputs in, outputs out) ────────────────────
@@ -118,30 +121,56 @@ class Pipeline:
     """Base for single-segment noise pipelines.
 
     Subclasses implement :meth:`setup_model`; the orchestration in
-    :meth:`execute` is shared. The only stored state is the two inputs
-    (``config`` and ``segment_idx``) — every intermediate result flows through
+    :meth:`execute` is shared. The only stored state is the inputs (``config``,
+    ``segment_idx`` and ``part``) — every intermediate result flows through
     return values, so the stages cannot be run out of order.
+
+    ``part`` names the piece of the segment this job fits, for pipelines that
+    split a segment into independent jobs (see :meth:`parts`).
     """
 
-    def __init__(self, config: dict, segment_idx: int) -> None:
+    def __init__(self, config: dict, segment_idx: int, part: str | None = None) -> None:
         self.config = config
         self.segment_idx = segment_idx
+        self.part = part
 
     @classmethod
-    def from_config(cls, config: dict, segment_idx: int) -> Pipeline:
+    def from_config(
+        cls, config: dict, segment_idx: int, part: str | None = None
+    ) -> Pipeline:
         """Return the correct pipeline subclass for an already-loaded config."""
+        return cls._type_from_config(config)(config, segment_idx, part)
+
+    @classmethod
+    def parts_from_config(cls, config: dict) -> list[str | None]:
+        """The independent jobs each segment is split into for this config."""
+        return cls._type_from_config(config).parts(config)
+
+    @staticmethod
+    def _type_from_config(config: dict) -> type[Pipeline]:
         model_type = str(config["general"]["model"])
         if model_type not in _PIPELINE_TYPES:
             raise ValueError(
                 f"Unknown model type {model_type!r}. Available: {list(_PIPELINE_TYPES)}"
             )
-        return _PIPELINE_TYPES[model_type](config, segment_idx)
+        return _PIPELINE_TYPES[model_type]
 
-    # ---- subclass hook -------------------------------------------------------
+    # ---- subclass hooks ------------------------------------------------------
+
+    @classmethod
+    def parts(cls, config: dict) -> list[str | None]:
+        """Names of the jobs a segment is split into; ``[None]`` for a single job."""
+        return [None]
 
     def setup_model(self, segment: SegmentData, xp: Any) -> SetupData:
         """Build the noise model, priors, and mask for this segment."""
         raise NotImplementedError
+
+    def build_likelihood(
+        self, segment: SegmentData, setup: SetupData, xp: Any
+    ) -> Callable[[Any], Any]:
+        """Return the params-only log-likelihood; the 3x3 Whittle one by default."""
+        return _build_likelihood(self.config, segment, setup, xp)
 
     # ---- shared orchestration ------------------------------------------------
 
@@ -155,15 +184,16 @@ class Pipeline:
         segment = self._load_data()
         setup = self.setup_model(segment, xp)
         segment, setup = _to_backend(segment, setup, xp)
-        log_likelihood = _build_likelihood(self.config, segment, setup, xp)
+        log_likelihood = self.build_likelihood(segment, setup, xp)
         inference_result = self._run_inference(log_likelihood, setup)
         return self._assemble_result(setup, inference_result)
 
     def output_path(self) -> Path:
-        """Path to this segment's output file (whether or not it exists yet)."""
+        """Path to this job's output file (whether or not it exists yet)."""
+        suffix = f"_{self.part}" if self.part else ""
         return (
             Path(self.config["general"]["output_directory"])
-            / f"segment_{self.segment_idx}.h5"
+            / f"segment_{self.segment_idx}{suffix}.h5"
         )
 
     def save(self, result: PipelineResult) -> Path:
@@ -206,6 +236,7 @@ class Pipeline:
             log_likelihood=log_likelihood,
             bounds=setup.bounds,
             param_names=setup.param_names,
+            start_bounds=setup.start_bounds,
         )
         logger.info("[segment %d] Inference complete", self.segment_idx)
         return result

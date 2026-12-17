@@ -17,7 +17,7 @@ condor:
   request_memory: "4 GB"
   request_cpus: 1
   accounting_tag: "lisa"
-  environment_path: "/path/to/lisa-noise/"
+  environment_path: "/path/to/env/bin"
 
 modelled:
   # ── Science band ──────────────────────────────────────────────────────────────                                                                                           

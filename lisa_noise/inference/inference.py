@@ -62,12 +62,17 @@ class Inference:
         log_likelihood: Any,
         bounds: tuple[np.ndarray, np.ndarray],
         param_names: list[str] | None = None,
+        start_bounds: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> InferenceData:
-        """Run inference for the configured method."""
+        """Run inference for the configured method.
+
+        ``start_bounds`` optionally narrows where the ``mcmc`` walkers start;
+        it does not change the prior and is not used by ``mle``.
+        """
         if self.method == "mle":
             return self._run_mle(log_likelihood, bounds, param_names)
         if self.method == "mcmc":
-            return self._run_sampler(log_likelihood, bounds, param_names)
+            return self._run_sampler(log_likelihood, bounds, param_names, start_bounds)
         raise ValueError(
             f"Unknown inference method {self.method!r}. Supported: 'mle', 'mcmc'."
         )
@@ -116,6 +121,7 @@ class Inference:
         log_likelihood: Any,
         bounds: tuple[np.ndarray, np.ndarray],
         param_names: list[str] | None,
+        start_bounds: tuple[np.ndarray, np.ndarray] | None = None,
     ) -> InferenceData:
         """Run the eryn sampler backend and return ``InferenceData``.
 
@@ -123,8 +129,18 @@ class Inference:
         """
         from lisa_noise.inference.sampler import run_sampler
 
+        if self.use_jax and self.options.get("n_processes", 1) > 1:
+            raise ValueError(
+                "inference.mcmc.n_processes > 1 is not supported with general.use_jax."
+            )
+
         t_start = time.perf_counter()
-        result = run_sampler(log_likelihood, bounds, **self._resolved_options())
+        result = run_sampler(
+            log_likelihood,
+            bounds,
+            start_bounds=start_bounds,
+            **self._resolved_options(),
+        )
         runtime_seconds = time.perf_counter() - t_start
         return InferenceData(
             method="mcmc",

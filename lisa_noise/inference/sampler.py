@@ -1,3 +1,4 @@
+import multiprocessing
 from dataclasses import dataclass
 from typing import Callable
 
@@ -21,6 +22,18 @@ class SamplerResult:
     n_steps: int  # number of MCMC steps taken
 
 
+_worker_log_like: Callable | None = None
+
+
+def _init_worker(log_like: Callable) -> None:
+    global _worker_log_like
+    _worker_log_like = log_like
+
+
+def _call_worker(params: np.ndarray) -> float:
+    return _worker_log_like(params)
+
+
 def run_sampler(
     log_likelihood_fn: Callable,
     bounds: Bounds,
@@ -32,6 +45,8 @@ def run_sampler(
     thin: int = 1,
     progress: bool = True,
     rng: np.random.Generator | None = None,
+    start_bounds: Bounds | None = None,
+    n_processes: int = 1,
 ) -> SamplerResult:
     """Sample the posterior with eryn's parallel-tempered ``EnsembleSampler``.
 
@@ -58,6 +73,13 @@ def run_sampler(
         If True, show the eryn progress bar.
     rng : np.random.Generator | None
         Optional random number generator for reproducible starting points.
+    start_bounds : Bounds | None
+        Box the walkers start in, if narrower than ``bounds``. The prior is
+        always ``bounds``.
+    n_processes : int
+        Number of processes that evaluate the likelihood. More than 1 uses
+        forked processes, which are not available on Windows and are not safe
+        with a JAX likelihood.
 
     Returns
     ----------
@@ -76,16 +98,31 @@ def run_sampler(
         return float(log_likelihood_fn(np.asarray(params, dtype=np.float64)))
 
     priors = ProbDistContainer({i: uniform_dist(lb[i], ub[i]) for i in range(ndim)})
-    start_params = np.tile(rng.uniform(lb, ub, size=(nwalkers, ndim)), (ntemps, 1, 1))
-
-    ensemble = EnsembleSampler(
-        nwalkers,
-        ndim,
-        log_like,
-        priors,
-        tempering_kwargs=dict(ntemps=ntemps),
+    start_lb, start_ub = (lb, ub) if start_bounds is None else start_bounds
+    start_params = np.tile(
+        rng.uniform(start_lb, start_ub, size=(nwalkers, ndim)), (ntemps, 1, 1)
     )
-    ensemble.run_mcmc(start_params, nsteps, burn=burn, progress=progress)
+
+    pool = None
+    if n_processes > 1:
+        # Forked workers inherit the likelihood, which cannot be pickled.
+        pool = multiprocessing.get_context("fork").Pool(
+            n_processes, initializer=_init_worker, initargs=(log_like,)
+        )
+    try:
+        ensemble = EnsembleSampler(
+            nwalkers,
+            ndim,
+            log_like if pool is None else _call_worker,
+            priors,
+            tempering_kwargs=dict(ntemps=ntemps),
+            pool=pool,
+        )
+        ensemble.run_mcmc(start_params, nsteps, burn=burn, progress=progress)
+    finally:
+        if pool is not None:
+            pool.terminate()
+            pool.join()
 
     # Cold chain (temperature 0); flatten walkers and any leaf dimension.
     chain = ensemble.get_chain(thin=thin)

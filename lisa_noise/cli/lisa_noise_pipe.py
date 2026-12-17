@@ -25,17 +25,18 @@ def _resolve_n_segments(config: dict) -> int:
     return int(nseg)
 
 
-def _run_segment(config: dict, segment_idx: int) -> None:
+def _run_segment(config: dict, segment_idx: int, part: str | None = None) -> None:
     """Run inference for a single segment, skipping it if its output exists.
 
     Lets a killed ``run`` (or a re-submitted DAG) resume rather than redo
-    already-finished segments.
+    already-finished segments. ``part`` is the channel or pair to fit, for
+    models that fit them in separate jobs.
     """
     from lisa_noise.pipeline.pipeline import Pipeline
 
-    pipe = Pipeline.from_config(config, segment_idx=segment_idx)
+    pipe = Pipeline.from_config(config, segment_idx=segment_idx, part=part)
     if pipe.output_path().exists():
-        logger.info("[segment %d] Output already exists, skipping.", segment_idx)
+        logger.info("%s already exists, skipping.", pipe.output_path())
         return
     result = pipe.execute()
     pipe.save(result)
@@ -54,19 +55,34 @@ def cmd_submit(args: argparse.Namespace) -> None:
 
     os.makedirs(config["general"]["output_directory"], exist_ok=True)
 
+    from lisa_noise.pipeline.pipeline import Pipeline
+
+    parts = Pipeline.parts_from_config(config)
     if args.scheduler == "condor":
-        build_condor(config, args.config, n_segments, submit=args.submit)
+        build_condor(config, args.config, n_segments, submit=args.submit, parts=parts)
     elif args.scheduler == "slurm":
-        build_slurm(config, args.config, n_segments, submit=args.submit)
+        build_slurm(config, args.config, n_segments, submit=args.submit, parts=parts)
 
 
 def cmd_run(args: argparse.Namespace) -> None:
-    """Run one segment or all segments sequentially."""
+    """Run one segment or all segments sequentially, and every part unless one is selected."""
+    from lisa_noise.pipeline.pipeline import Pipeline
+
     config = load_config(args.config)
     validate_config(config)
 
+    parts = Pipeline.parts_from_config(config)
+    if args.part is not None:
+        if args.part not in parts:
+            sys.exit(
+                f"{args.part!r} is not a channel or pair of this configuration. "
+                f"Available: {[p for p in parts if p] or 'none'}"
+            )
+        parts = [args.part]
+
     if args.segment is not None:
-        _run_segment(config, args.segment)
+        for part in parts:
+            _run_segment(config, args.segment, part)
         return
 
     n_segments = _resolve_n_segments(config)
@@ -75,7 +91,8 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     os.makedirs(config["general"]["output_directory"], exist_ok=True)
     for segment_idx in range(n_segments):
-        _run_segment(config, segment_idx)
+        for part in parts:
+            _run_segment(config, segment_idx, part)
 
 
 def cmd_collect(args: argparse.Namespace) -> None:
@@ -132,6 +149,19 @@ def main() -> None:
     )
     rp.add_argument("--config", required=True, metavar="CONFIG.yaml")
     rp.add_argument("--segment", type=int, metavar="N")
+    part = rp.add_mutually_exclusive_group()
+    part.add_argument(
+        "--channel",
+        dest="part",
+        metavar="A",
+        help="Fit this channel only (unmodelled with blocked: true).",
+    )
+    part.add_argument(
+        "--pair",
+        dest="part",
+        metavar="AE",
+        help="Fit the cross term of this pair only (unmodelled with cross_from).",
+    )
 
     # -- collect ---------------------------------------------------------------
     cp = subparsers.add_parser(

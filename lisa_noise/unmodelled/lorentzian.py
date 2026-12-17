@@ -1,7 +1,7 @@
 # Licensed under an apache style license -- see LICENSE.md
 
 
-def _lorentzian_shape(x, f0, Q):
+def _lorentzian_shape(x, f0, Q, power=2):
     """Helper function to return the shape of the inverse lorentzian
 
     Parameters
@@ -12,9 +12,12 @@ def _lorentzian_shape(x, f0, Q):
         The central resonant frequency
     Q: float
         Quality factor
+    power: int, optional
+        Exponent of the shape: 2 for a lorentzian, 4 for a flatter-bottomed,
+        steeper-sided (quartic) dip. Default 2
     """
     gamma = _gamma(f0, Q)
-    return 1 + ((x - f0) / gamma) ** 2
+    return 1 + ((x - f0) / gamma) ** power
 
 
 def _lorentzian_derivative(x, f0, Q, depth):
@@ -74,6 +77,5 @@ def inverse_lorentzian(x, f0, Q, min_val, baseline):
         The background level (maximum) far away from the resonance.
     """
     depth = baseline - min_val
-    gamma = _gamma(f0, Q)
-    denominator = _lorentzian_shape(x, f0, gamma)
+    denominator = _lorentzian_shape(x, f0, Q)
     return baseline - (depth / denominator)

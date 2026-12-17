@@ -1,0 +1,52 @@
+# Step 1: fit the PSDs of the A, E and T channels, one job per channel.
+#
+#   lisa-noise-pipe run --config blocked_config.yaml --segment 0 --channel A
+#   lisa-noise-pipe submit --config blocked_config.yaml --scheduler condor --submit
+#
+# Options that are not set here keep the defaults documented in
+# lisa_noise/unmodelled/unmodelled_default.yaml
+
+general:
+  model: "unmodelled"
+  n_segments: "all"
+  input_file: "/path/to/processed_segments.h5"
+  output_directory: "/path/to/output_directory/blocked"
+
+inference:
+  method: "mcmc"
+  mcmc:
+    nwalkers: 800
+    ntemps: 8
+    nsteps: 2000
+    burn: 1000
+    thin: 10       
+
+condor:
+  request_memory: "8 GB"
+  request_cpus: 1
+  accounting_tag: "lisa"
+  environment_path: "/path/to/env/bin"
+
+# Used instead of the condor section with --scheduler slurm
+slurm:
+  request_memory: "8 GB"
+  request_cpus: 1            # the same as inference.mcmc.n_processes (default 1)
+  accounting_tag: ""         # account to charge, if your cluster needs one
+  partition: ""              # empty: the default partition of the cluster
+  time_limit: "2-00:00:00"   # days-hours:minutes:seconds, for each job
+  environment_path: "/path/to/env/bin"
+
+unmodelled:
+  blocked: true
+  basis: AET            # XYZ fits the X, Y and Z channels instead
+  processing: pycbc     # detrend, high-pass, taper and high-pass the segments
+  pycbc:
+    highpass_before_taper: 8.0e-5   # Hz
+    highpass_after_taper: 5.0e-5    # Hz
+    alpha: 0.05                     # Tukey shape parameter
+    taper_duration: null            # seconds tapered at each end, e.g. 129600
+    min_taper_duration: null        # seconds at each end; lengthens the taper set
+                                    # by alpha if it is shorter
+
+  priors:
+    log_psd: [1.0e-50, 1.0e-35]

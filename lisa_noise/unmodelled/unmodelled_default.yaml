@@ -1,0 +1,55 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# All values shown here are the defaults.  Fields not present in your
+# override file fall back to these defaults.
+#
+# The unmodelled noise model is fitted in one of three ways:
+#   blocked: true                     the leading-diagonal terms only, one job
+#                                     per channel
+#   blocked: false, cross_from: DIR   the cross terms, one job per pair, with the
+#                                     auto-PSDs fixed to the posterior median of
+#                                     the blocked run whose output is in DIR
+#   blocked: false, cross_from: null  all terms of the 3x3 matrix in one job
+# ─────────────────────────────────────────────────────────────────────────────
+
+unmodelled:
+  blocked: true
+  cross_from: null      # relative paths are relative to the config file
+
+  # With cross_from, the settings from here down to `lorentzian` are taken from
+  # the blocked run.
+  basis: AET            # AET or XYZ
+  processing: mojito    # mojito: the data as processed by MojitoProcessor
+                        # pycbc:  detrend, high-pass, taper and high-pass them first
+
+  pycbc:                           # only used with processing: pycbc
+    highpass_before_taper: 8.0e-5  # Hz
+    highpass_after_taper: 5.0e-5   # Hz
+    alpha: null                    # Tukey shape parameter; null: 0.05
+    taper_duration: null           # seconds tapered at each end, instead of alpha
+    min_taper_duration: null       # seconds at each end; lengthens the taper set
+                                   # by alpha if it is shorter
+
+  science_band:
+    f_min: 5.0e-5       # Hz
+    f_max: 1.0e-1       # Hz
+
+  n_knots: 9            # spline knots inside the science band
+  n_ghost: 6            # knots outside of it, half on either side (even)
+  n_lorentz: 3          # Lorentzian dips at the TDI nulls (at most 3)
+
+  lorentzian:
+    min_val: 1.0e-48         # PSD at the bottom of the dips
+    quartic_freq: 0.06       # Hz — dips within quartic_tol of this frequency are
+    quartic_tol: 0.01        # Hz   quartic, the others quadratic
+    smoothing_width: 1.0e-4  # Hz — width of the Savitzky-Golay filter; null: none
+    smoothing_poly: 2
+
+  n_psd_draws: 1000     # posterior samples behind the median PSDs of cross_from
+
+  # Uniform priors, as [lower, upper]
+  priors:
+    log_psd: null                      # PSD at the knots in the science band, uniform
+                                       # in log. Required unless cross_from is set
+    log_psd_ghost: [1.0e-50, 1.0e-35]  # the same for the ghost knots
+    coherency: [-5.0, 5.0]             # real and imaginary coherency splines, before
+                                       # the tanh that maps them to |coherency| < 1

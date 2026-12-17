@@ -7,6 +7,11 @@ Laser Interferometer Space Antenna (LISA) from the Michelson-like TDI
 observables X, Y and Z. It is described in
 [Noisy Pipelines I](https://arxiv.org/abs/2610.28726).
 
+The `lisa-noise` package includes two approaches: a modelled and unmodelled
+approach. The modelled approach is described in
+[Noisy Pipelines I](https://arxiv.org/abs/2610.28726) and the unmodelled
+approach is described in [Noisy Pipelines II](https://arxiv.org/pdf/2611.03911).
+
 **Documentation: <https://uk-lisa-gs.github.io/lisa-noise/>**
 
 ## What it does
@@ -62,7 +67,8 @@ the `dev` tools and `make test` and `make lint` remove Sphinx. See the
 ## Citation
 
 If you use `lisa-noise`, please cite
-[Noisy Pipelines I](https://arxiv.org/abs/2610.28726):
+[Noisy Pipelines I](https://arxiv.org/abs/2610.28726) and
+[Noisy Pipelines II](https://arxiv.org/pdf/2611.03911)
 
 ```bibtex
 @misc{burke2026noisypipelinesiendtoend,
@@ -73,6 +79,16 @@ If you use `lisa-noise`, please cite
   archivePrefix = {arXiv},
   primaryClass  = {gr-qc},
   url           = {https://arxiv.org/abs/2610.28726},
+}
+
+@article{Hoy:2026zly,
+    author = "Hoy, Charlie and Bayley, Joseph and Burke, Ollie and Nuttall, Laura K.",
+    title = "{Noisy pipelines II: Non-parametric Noise Inference for LISA}",
+    eprint = "2611.03911",
+    archivePrefix = "arXiv",
+    primaryClass = "gr-qc",
+    month = "11",
+    year = "2026"
 }
 ```
 
