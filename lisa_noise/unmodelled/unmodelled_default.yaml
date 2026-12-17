@@ -24,8 +24,6 @@ unmodelled:
   pycbc:                           # only used with processing: pycbc
     highpass_before_taper: 8.0e-5  # Hz
     highpass_after_taper: 5.0e-5   # Hz
-    # The taper lowers the fitted PSDs by a factor of about 1 - 5 alpha / 8,
-    # which is not corrected for.
     alpha: null                    # Tukey shape parameter; null: 0.05
     taper_duration: null           # seconds tapered at each end, instead of alpha
     min_taper_duration: null       # seconds at each end; lengthens the taper set
