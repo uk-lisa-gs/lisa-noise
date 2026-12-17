@@ -20,7 +20,7 @@ inference:
     ntemps: 8
     nsteps: 2000
     burn: 1000
-    thin: 10       # 160,000 samples are kept
+    thin: 10      
 
 condor:
   request_memory: "8 GB"
